@@ -3,6 +3,7 @@
 import { AgGridReact } from "ag-grid-react";
 import type { ColDef } from "ag-grid-community";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useUnsavedChangesGuard } from "@/components/AppShell";
 import GridSection from "@/components/GridSection";
 import PageTitle from "@/components/PageTitle";
 import styles from "@/components/GridPage.module.css";
@@ -55,6 +56,7 @@ export default function CommonCodesPage() {
 
   const grid = useEditableRows<CommonCode>(emptyCommonCode, () => commonCodes);
   const { rows, setRows, errorRowIds, setErrorRowIds } = grid;
+  useUnsavedChangesGuard(grid.hasChanges);
 
   const columnDefs = useMemo<ColDef<Row>[]>(
     () => [
