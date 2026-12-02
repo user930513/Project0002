@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 클라우드 세션 VM에 설치된 PostgreSQL 16을 켜고, DB·계정·테이블·샘플 데이터를 만든다.
+# 클라우드 세션 VM에 설치된 PostgreSQL 16을 켜고, DB·계정·테이블·샘플 데이터·개발용 관리자 계정을 만든다.
 # 여러 번 실행해도 안전하다. 로컬 개발 전용.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -23,5 +23,30 @@ export PGPASSWORD="${DB_PASSWORD}"
 for f in 01_schema.sql 02_seed.sql; do
   psql -h localhost -U "${DB_USER}" -d "${DB_NAME}" -v ON_ERROR_STOP=1 -q -f "$f"
 done
+
+# 개발용 관리자 계정 (03_design/tech-design.md 3장). 이미 있으면 건너뛴다.
+# 비밀번호는 환경변수 ADMIN_PASSWORD (기본값 admin1234, 로컬 개발 전용)
+ADMIN_EMAIL="admin@example.com"
+ADMIN_NAME="홍길동"
+if [ -n "$(psql -h localhost -U "${DB_USER}" -d "${DB_NAME}" -qAt -c "SELECT 1 FROM users WHERE email = '${ADMIN_EMAIL}'")" ]; then
+  echo "관리자 계정 ${ADMIN_EMAIL}: 이미 있어 건너뜀"
+else
+  command -v node >/dev/null || { echo "관리자 비밀번호 해시에 Node.js 가 필요합니다." >&2; exit 1; }
+  # 해시 형식은 web/lib/server/password.ts 와 같다: scrypt$N$r$p$솔트(base64)$해시(base64)
+  # 비밀번호는 명령줄 인자가 아니라 환경변수로 넘긴다
+  ADMIN_HASH="$(ADMIN_PASSWORD="${ADMIN_PASSWORD:-admin1234}" node -e '
+    const { randomBytes, scryptSync } = require("node:crypto");
+    const salt = randomBytes(16);
+    const key = scryptSync(process.env.ADMIN_PASSWORD, salt, 64, { N: 16384, r: 8, p: 1 });
+    console.log(["scrypt", 16384, 8, 1, salt.toString("base64"), key.toString("base64")].join("$"));
+  ')"
+  psql -h localhost -U "${DB_USER}" -d "${DB_NAME}" -v ON_ERROR_STOP=1 -q \
+    -v email="${ADMIN_EMAIL}" -v name="${ADMIN_NAME}" -v hash="${ADMIN_HASH}" <<'SQL'
+INSERT INTO users (email, password_hash, name, role)
+VALUES (:'email', :'hash', :'name', 'ADMIN')
+ON CONFLICT (email) DO NOTHING;
+SQL
+  echo "관리자 계정 ${ADMIN_EMAIL}: 만듦"
+fi
 
 echo "DB 준비 완료: postgresql://${DB_USER}:****@localhost:5432/${DB_NAME}"
