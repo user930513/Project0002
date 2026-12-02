@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useRef } from "react";
-import MockBanner from "./MockBanner";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import styles from "./AppShell.module.css";
-import { useMockStore } from "@/lib/MockStore";
+import { apiRequest, setUnauthorizedHandler } from "@/lib/api";
+import type { CurrentUser } from "@/lib/types";
 
 const MENUS = [
   { href: "/common-codes", label: "공통코드 관리" },
@@ -33,7 +33,7 @@ export function useUnsavedChangesGuard(hasChanges: boolean) {
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { currentUser, logout } = useMockStore();
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const hasChangesRef = useRef(false);
   const setHasChanges = useCallback((v: boolean) => {
     hasChangesRef.current = v;
@@ -60,16 +60,42 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     [pathname, confirmLeave],
   );
 
-  // 로그인하지 않은 사용자는 /login 으로 보낸다
+  // 화면의 API 호출이 401(로그인 만료 등)을 받으면 /login 으로 보낸다
   useEffect(() => {
-    if (!currentUser) router.replace("/login");
-  }, [currentUser, router]);
+    setUnauthorizedHandler(() => {
+      setCurrentUser(null);
+      router.replace("/login");
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [router]);
+
+  // 현재 사용자를 가져온다. 로그인하지 않았으면(401) /login 으로 보낸다.
+  // (화면 요청 자체는 proxy.ts 가 먼저 /login 으로 보낸다)
+  useEffect(() => {
+    let cancelled = false;
+    apiRequest<CurrentUser>("/api/auth/me", { redirectOn401: false })
+      .then((u) => {
+        if (!cancelled) setCurrentUser(u);
+      })
+      .catch(() => {
+        if (!cancelled) router.replace("/login");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
 
   if (!currentUser) return null;
 
-  function handleLogout() {
+  async function handleLogout() {
     if (!confirmLeave()) return;
-    logout();
+    try {
+      await apiRequest("/api/auth/logout", { method: "POST", redirectOn401: false });
+    } catch {
+      // 로그아웃 요청이 실패해도 로그인 화면으로 보낸다
+    }
+    // 화면 상태는 다시 로그인해도 남을 수 있으므로(Next.js Activity) 이전 사용자를 지운다
+    setCurrentUser(null);
     router.push("/login");
   }
 
@@ -77,7 +103,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className={styles.shell}>
-      <MockBanner />
       <header className={styles.header}>
         <Link
           href="/common-codes"

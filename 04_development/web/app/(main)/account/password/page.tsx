@@ -4,22 +4,24 @@ import { useState } from "react";
 import PageTitle from "@/components/PageTitle";
 import TextField from "@/components/TextField";
 import styles from "@/components/Form.module.css";
-import { useMockStore } from "@/lib/MockStore";
+import { ApiError, apiRequest, fieldErrors } from "@/lib/api";
 import { PASSWORD_MIN_LENGTH } from "@/lib/validation";
 
 type Errors = { currentPassword?: string; newPassword?: string; newPasswordConfirm?: string };
 
-/** SCR-003 비밀번호 변경. 가짜 사용자의 비밀번호(메모리)와 비교한다. */
+/** SCR-003 비밀번호 변경. POST /api/auth/password 에서 현재 비밀번호를 확인한 뒤 바꾼다. */
 export default function PasswordPage() {
-  const { changePassword } = useMockStore();
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newPasswordConfirm, setNewPasswordConfirm] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [done, setDone] = useState(false);
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting) return;
     setDone(false);
     const next: Errors = {};
     if (currentPassword === "") next.currentPassword = "현재 비밀번호를 입력하세요.";
@@ -30,11 +32,26 @@ export default function PasswordPage() {
     else if (newPassword !== newPasswordConfirm)
       next.newPasswordConfirm = "새 비밀번호와 새 비밀번호 확인이 일치하지 않습니다.";
 
-    if (Object.keys(next).length === 0 && !changePassword(currentPassword, newPassword)) {
-      next.currentPassword = "현재 비밀번호가 일치하지 않습니다.";
-    }
     setErrors(next);
+    setFormError(null);
     if (Object.keys(next).length > 0) return;
+
+    setSubmitting(true);
+    try {
+      await apiRequest("/api/auth/password", {
+        method: "POST",
+        body: { currentPassword, newPassword, newPasswordConfirm },
+      });
+    } catch (err) {
+      // 현재 비밀번호 불일치("현재 비밀번호가 일치하지 않습니다.") 등은 해당 입력칸 아래에 표시
+      const fe = fieldErrors(err);
+      if (Object.keys(fe).length > 0) setErrors(fe);
+      else if (!(err instanceof ApiError && err.status === 401))
+        setFormError(err instanceof ApiError ? err.message : String(err));
+      return;
+    } finally {
+      setSubmitting(false);
+    }
 
     setCurrentPassword("");
     setNewPassword("");
@@ -47,10 +64,11 @@ export default function PasswordPage() {
       <PageTitle>비밀번호 변경</PageTitle>
       <div className={styles.panel}>
         <form className={styles.form} onSubmit={handleSubmit} noValidate>
-          {/* 목업에서만 표시 (D-013). 실제 구현에서는 표시하지 않는다. */}
-          <div className={styles.formNote} role="note">
-            목업 현재 비밀번호: admin1234
-          </div>
+          {formError && (
+            <div className={styles.formError} role="alert">
+              {formError}
+            </div>
+          )}
           {done && <div className={styles.formSuccess}>비밀번호를 변경했습니다.</div>}
           <TextField
             id="currentPassword"

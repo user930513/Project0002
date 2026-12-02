@@ -3,26 +3,27 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import MockBanner from "@/components/MockBanner";
 import TextField from "@/components/TextField";
 import styles from "@/components/Form.module.css";
-import { useMockStore } from "@/lib/MockStore";
+import { ApiError, apiRequest, fieldErrors } from "@/lib/api";
 import { PASSWORD_MIN_LENGTH, isBlank, isEmail } from "@/lib/validation";
 
 type Errors = { name?: string; email?: string; password?: string; passwordConfirm?: string };
 
-/** SCR-002 회원가입. 가입한 사용자는 권한 "일반"으로 메모리에만 추가된다. */
+/** SCR-002 회원가입. POST /api/auth/signup. 가입한 사용자의 권한은 "일반"(USER) */
 export default function SignupPage() {
   const router = useRouter();
-  const { signup } = useMockStore();
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [passwordConfirm, setPasswordConfirm] = useState("");
   const [errors, setErrors] = useState<Errors>({});
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting) return;
     const next: Errors = {};
     if (isBlank(name)) next.name = "이름을 입력하세요.";
     if (isBlank(email)) next.email = "이메일을 입력하세요.";
@@ -34,24 +35,43 @@ export default function SignupPage() {
     else if (password !== passwordConfirm)
       next.passwordConfirm = "비밀번호와 비밀번호 확인이 일치하지 않습니다.";
 
-    if (Object.keys(next).length === 0) {
-      const ok = signup({ name, email, password });
-      if (!ok) next.email = "이미 가입된 이메일입니다.";
-    }
     setErrors(next);
+    setFormError(null);
     if (Object.keys(next).length > 0) return;
 
-    router.push("/login");
+    setSubmitting(true);
+    try {
+      await apiRequest("/api/auth/signup", {
+        method: "POST",
+        body: { name, email, password, passwordConfirm },
+        redirectOn401: false,
+      });
+      // 화면 상태는 다른 화면에 다녀와도 남으므로(Next.js Activity) 비밀번호가 남지 않게 지운다
+      setPassword("");
+      setPasswordConfirm("");
+      router.push("/login");
+    } catch (err) {
+      // 이메일 중복("이미 가입된 이메일입니다.") 등 서버 검증 결과는 해당 입력칸 아래에 표시
+      const fe = fieldErrors(err);
+      if (Object.keys(fe).length > 0) setErrors(fe);
+      else setFormError(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
     <div className={styles.page}>
-      <MockBanner />
       <main className={styles.center}>
         <div className={styles.card}>
           <p className={styles.systemName}>기본 템플릿</p>
           <h1 className={styles.title}>회원가입</h1>
           <form className={styles.form} onSubmit={handleSubmit} noValidate>
+            {formError && (
+              <div className={styles.formError} role="alert">
+                {formError}
+              </div>
+            )}
             <TextField id="name" label="이름" value={name} onChange={setName} error={errors.name} />
             <TextField
               id="email"

@@ -7,9 +7,13 @@ import { useUnsavedChangesGuard } from "@/components/AppShell";
 import GridSection from "@/components/GridSection";
 import PageTitle from "@/components/PageTitle";
 import styles from "@/components/GridPage.module.css";
+import { apiRequest } from "@/lib/api";
 import {
   type EditRow,
   type GridMessage,
+  VALIDATION_ERROR_TEXT,
+  applySaved,
+  buildSavePlan,
   dateTimeFormatter,
   describeIssues,
   editableFor,
@@ -17,17 +21,17 @@ import {
   getRowIdOf,
   gridLocaleText,
   gridTheme,
+  loadErrorToMessage,
+  saveErrorToMessage,
   sortOrderColumn,
   statusColumn,
-  stripRow,
   textColumn,
   trimText,
   useEditableRows,
   usageColumn,
   validateCodeRows,
 } from "@/lib/editableGrid";
-import { useMockStore } from "@/lib/MockStore";
-import type { CommonCode } from "@/lib/types";
+import type { CommonCode, SaveResult } from "@/lib/types";
 
 type Row = EditRow<CommonCode>;
 type UseFilter = "ALL" | "Y" | "N";
@@ -36,27 +40,36 @@ function emptyCommonCode(): CommonCode {
   return { code: "", codeName: "", sortOrder: 0, useYn: true, remark: "", createdAt: "", updatedAt: "" };
 }
 
-function filterCodes(data: CommonCode[], keyword: string, useFilter: UseFilter): CommonCode[] {
-  const kw = keyword.trim().toLowerCase();
-  return data.filter((c) => {
-    if (useFilter === "Y" && !c.useYn) return false;
-    if (useFilter === "N" && c.useYn) return false;
-    if (!kw) return true;
-    return c.code.toLowerCase().includes(kw) || c.codeName.toLowerCase().includes(kw);
-  });
+/** GET /api/common-codes: 코드/코드명 검색어, 사용여부로 조회 */
+async function fetchCodes(keyword: string, useFilter: UseFilter): Promise<CommonCode[]> {
+  const qs = new URLSearchParams({ keyword, useYn: useFilter === "ALL" ? "" : useFilter });
+  const res = await apiRequest<{ items: CommonCode[] }>(`/api/common-codes?${qs}`);
+  return res.items;
 }
 
 /** SCR-004 공통코드 관리 (1-grid) */
 export default function CommonCodesPage() {
-  const { commonCodes, setCommonCodes } = useMockStore();
   const gridRef = useRef<AgGridReact<Row>>(null);
   const [keyword, setKeyword] = useState("");
   const [useFilter, setUseFilter] = useState<UseFilter>("ALL");
   const [message, setMessage] = useState<GridMessage | null>(null);
 
-  const grid = useEditableRows<CommonCode>(emptyCommonCode, () => commonCodes);
-  const { rows, setRows, errorRowIds, setErrorRowIds } = grid;
+  const savingRef = useRef(false);
+
+  const grid = useEditableRows<CommonCode>(emptyCommonCode);
+  const { rows, setRows, errorRowIds, setErrorRowIds, load } = grid;
   useUnsavedChangesGuard(grid.hasChanges);
+
+  // 처음 들어오면 전체를 조회한다. 다른 화면에 다녀오면(Next.js Activity 로 화면 상태가 남음)
+  // 목업처럼 보던 내용을 그대로 두고 다시 조회하지 않는다. 최신 내용은 [조회]로 본다.
+  const initialLoadRef = useRef(false);
+  useEffect(() => {
+    if (initialLoadRef.current) return;
+    initialLoadRef.current = true;
+    fetchCodes("", "ALL")
+      .then(load)
+      .catch((e) => setMessage(loadErrorToMessage(e)));
+  }, [load]);
 
   const columnDefs = useMemo<ColDef<Row>[]>(
     () => [
@@ -85,13 +98,17 @@ export default function CommonCodesPage() {
     gridRef.current?.api?.redrawRows();
   }, [rowClassRules]);
 
-  const handleSearch = useCallback(() => {
+  const handleSearch = useCallback(async () => {
     if (grid.hasChanges && !window.confirm("저장하지 않은 변경 사항이 있습니다. 다시 조회할까요?")) {
       return;
     }
-    grid.load(filterCodes(commonCodes, keyword, useFilter));
-    setMessage(null);
-  }, [grid, commonCodes, keyword, useFilter]);
+    try {
+      grid.load(await fetchCodes(keyword, useFilter));
+      setMessage(null);
+    } catch (e) {
+      setMessage(loadErrorToMessage(e));
+    }
+  }, [grid, keyword, useFilter]);
 
   const handleAdd = useCallback(() => {
     grid.addRow();
@@ -111,31 +128,28 @@ export default function CommonCodesPage() {
     setErrorRowIds(new Set());
   }, [grid, setErrorRowIds]);
 
-  const handleSave = useCallback(() => {
+  const handleSave = useCallback(async () => {
     const api = gridRef.current?.api;
+    if (savingRef.current) return;
     if (!grid.hasChanges) {
       setMessage({ type: "info", text: "저장할 변경 사항이 없습니다." });
       return;
     }
 
-    // 검색 조건 때문에 grid 에 보이지 않는 저장된 코드도 중복 검사에 넣는다
-    const savedInGrid = new Set(rows.filter((r) => r._status !== "신규").map((r) => r.code));
-    const existingKeys = new Set(
-      commonCodes.map((c) => c.code).filter((code) => !savedInGrid.has(code)),
-    );
+    // grid 안의 값 검증. 검색 조건 때문에 grid 에 보이지 않는 코드와의 중복은 서버가 검사한다
     const issues = validateCodeRows(rows, {
       keyField: "code",
       keyLabel: "코드",
       nameField: "codeName",
       nameLabel: "코드명",
       hasSortOrder: true,
-      existingKeys,
+      existingKeys: new Set(),
     });
     if (issues.length > 0) {
       setErrorRowIds(new Set(issues.map((i) => i.rowId)));
       setMessage({
         type: "error",
-        text: "입력 오류가 있어 저장하지 않았습니다. 아래 행을 확인하세요.",
+        text: VALIDATION_ERROR_TEXT,
         details: describeIssues(api, rows, issues, "code", "코드"),
       });
       const first = api?.getRowNode(issues[0].rowId);
@@ -145,56 +159,40 @@ export default function CommonCodesPage() {
       return;
     }
 
-    const now = new Date().toISOString();
-    let added = 0;
-    let modified = 0;
-    let deleted = 0;
-    const deletedCodes = new Set<string>();
-    const modifiedByCode = new Map<string, CommonCode>();
-    const newCodes: CommonCode[] = [];
-    const nextRows: Row[] = [];
-
-    for (const r of rows) {
-      if (r._status === "삭제") {
-        deletedCodes.add(r.code);
-        deleted += 1;
-        continue;
+    const plan = buildSavePlan(rows, "code", (r) => ({
+      code: trimText(r.code),
+      codeName: trimText(r.codeName),
+      sortOrder: r.sortOrder,
+      useYn: r.useYn,
+      remark: r.remark ?? "",
+    }));
+    savingRef.current = true;
+    try {
+      const res = await apiRequest<SaveResult<CommonCode>>("/api/common-codes/save", {
+        method: "POST",
+        body: plan.payload,
+      });
+      setRows(applySaved(rows, res.saved, "code"));
+      setErrorRowIds(new Set());
+      const { created, updated, deleted } = res.counts;
+      setMessage({
+        type: "info",
+        text: `저장했습니다. (신규 ${created}건, 수정 ${updated}건, 삭제 ${deleted}건)`,
+      });
+    } catch (e) {
+      const err = saveErrorToMessage(e, plan, api, rows, "code", "코드");
+      if (err) {
+        setErrorRowIds(new Set(err.issues.map((i) => i.rowId)));
+        setMessage(err.message);
+        const first = err.issues[0] && api?.getRowNode(err.issues[0].rowId);
+        if (first && first.rowIndex !== null && first.rowIndex !== undefined) {
+          api?.ensureIndexVisible(first.rowIndex);
+        }
       }
-      if (r._status === "") {
-        nextRows.push(r);
-        continue;
-      }
-      const clean: CommonCode = {
-        ...stripRow(r),
-        code: trimText(r.code),
-        codeName: trimText(r.codeName),
-        remark: r.remark ?? "",
-        updatedAt: now,
-        createdAt: r._status === "신규" ? now : r.createdAt,
-      };
-      if (r._status === "신규") {
-        newCodes.push(clean);
-        added += 1;
-      } else {
-        modifiedByCode.set(clean.code, clean);
-        modified += 1;
-      }
-      nextRows.push({ ...clean, _rowId: r._rowId, _status: "" });
+    } finally {
+      savingRef.current = false;
     }
-
-    setCommonCodes([
-      ...commonCodes
-        .filter((c) => !deletedCodes.has(c.code))
-        .map((c) => modifiedByCode.get(c.code) ?? c),
-      ...newCodes,
-    ]);
-    setRows(nextRows);
-    setErrorRowIds(new Set());
-    setMessage({
-      type: "info",
-      text: `저장했습니다. (신규 ${added}건, 수정 ${modified}건, 삭제 ${deleted}건)`,
-    });
-  }, [grid.hasChanges, rows, commonCodes, setCommonCodes, setRows, setErrorRowIds]);
+  }, [grid.hasChanges, rows, setRows, setErrorRowIds]);
 
   return (
     <>
