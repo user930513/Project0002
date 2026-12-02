@@ -13,3 +13,8 @@
 | `04_development` | 개발 | 소스 코드, 구현 현황 |
 | `05_test` | 테스트 | 테스트 계획·결과, 결함 관리 |
 | `06_operation` | 운영 | 배포, 운영 매뉴얼, 장애 대응 |
+
+## 설치된 스킬
+| 스킬 | 위치 | 용도 |
+|---|---|---|
+| hallmark | `.claude/skills/hallmark` | 웹 페이지/UI 디자인 (`/hallmark`) |
