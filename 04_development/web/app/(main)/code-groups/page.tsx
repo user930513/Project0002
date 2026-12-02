@@ -3,6 +3,7 @@
 import { AgGridReact } from "ag-grid-react";
 import type { ColDef, SelectionChangedEvent } from "ag-grid-community";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useUnsavedChangesGuard } from "@/components/AppShell";
 import GridSection from "@/components/GridSection";
 import PageTitle from "@/components/PageTitle";
 import styles from "@/components/GridPage.module.css";
@@ -76,6 +77,7 @@ export default function CodeGroupsPage() {
 
   const master = useEditableRows<CodeGroup>(emptyGroup, () => codeGroups);
   const detail = useEditableRows<CodeDetail>(emptyDetail);
+  useUnsavedChangesGuard(master.hasChanges || detail.hasChanges);
 
   const selectedGroup = master.rows.find((r) => r._rowId === selectedRowId) ?? null;
   const detailAddBlockedReason = !selectedGroup

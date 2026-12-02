@@ -47,6 +47,10 @@ export default function PasswordPage() {
       <PageTitle>비밀번호 변경</PageTitle>
       <div className={styles.panel}>
         <form className={styles.form} onSubmit={handleSubmit} noValidate>
+          {/* 목업에서만 표시 (D-013). 실제 구현에서는 표시하지 않는다. */}
+          <div className={styles.formNote} role="note">
+            목업 현재 비밀번호: admin1234
+          </div>
           {done && <div className={styles.formSuccess}>비밀번호를 변경했습니다.</div>}
           <TextField
             id="currentPassword"
