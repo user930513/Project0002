@@ -1,6 +1,6 @@
 # preview
 
-목업(`../web`)을 한 장짜리 HTML로 묶어, Claude 앱(모바일 포함)에서 아티팩트로 볼 수 있게 하는 미리보기 빌드입니다. 목업 코드는 바꾸지 않습니다.
+승인된 목업(커밋 `728ae2b`, T-002 완료 시점)을 한 장짜리 HTML로 묶어, Claude 앱(모바일 포함)에서 아티팩트로 볼 수 있게 하는 미리보기 빌드입니다. 현재 `../web`은 DB 연결 버전(T-003)이라, 목업 소스는 깃 기록에서 꺼내 씁니다.
 
 ```bash
 ./04_development/preview/build.sh   # → out/basic-template-mockup.html

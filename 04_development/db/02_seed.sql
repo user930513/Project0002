@@ -1,5 +1,5 @@
--- 샘플 데이터 (목업 web/lib/mockData.ts 와 같은 내용)
--- users 는 비밀번호 해시 방식이 T-002에서 정해지므로 여기서 넣지 않는다.
+-- 샘플 데이터 (승인된 목업의 가짜 데이터와 같은 내용)
+-- users(개발용 관리자)는 setup.sh 가 비밀번호 해시를 만들어 넣는다.
 -- 이미 있는 행은 건너뛴다.
 
 INSERT INTO common_code (code, code_name, sort_order, use_yn, remark, created_at, updated_at) VALUES
