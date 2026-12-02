@@ -18,3 +18,9 @@
 | 스킬 | 위치 | 용도 |
 |---|---|---|
 | hallmark | `.claude/skills/hallmark` | 웹 페이지/UI 디자인 (`/hallmark`) |
+
+## 개발 도구
+| 도구 | 위치 | 용도 |
+|---|---|---|
+| DB 셋업 | `04_development/db/setup.sh` | 클라우드 세션 VM의 PostgreSQL에 DB·테이블·샘플 데이터 생성 |
+| 모바일 미리보기 | `04_development/preview/build.sh` | 목업을 Claude 앱(모바일)에서 볼 수 있는 한 장짜리 HTML로 빌드 |
