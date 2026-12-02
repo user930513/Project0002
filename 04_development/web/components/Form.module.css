@@ -102,15 +102,6 @@
   font-size: 13px;
 }
 
-.formNote {
-  background: var(--color-warning-bg);
-  color: var(--color-warning-text);
-  border: 1px solid #f0d27a;
-  border-radius: 4px;
-  padding: 8px 10px;
-  font-size: 13px;
-}
-
 .submit {
   height: 40px;
   margin-top: 6px;

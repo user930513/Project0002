@@ -1,16 +1,12 @@
-/** 가짜 데이터 타입. 03_design/data-model.md 의 테이블 구조를 따른다. */
+/** 화면과 API 가 주고받는 데이터 타입. 03_design/data-model.md 의 테이블 구조를 따른다. */
 
 export type Role = "ADMIN" | "USER";
 
-/** users 테이블 (목업이므로 password_hash 대신 평문 password 를 메모리에만 둔다) */
-export interface User {
-  id: number;
-  email: string;
-  password: string;
+/** 현재 사용자 (GET /api/auth/me). 비밀번호 해시는 서버 밖으로 내보내지 않는다 */
+export interface CurrentUser {
   name: string;
+  email: string;
   role: Role;
-  createdAt: string;
-  updatedAt: string;
 }
 
 /** common_code 테이블 */
@@ -34,6 +30,11 @@ export interface CodeGroup {
   updatedAt: string;
 }
 
+/** GET /api/code-groups 응답 행: 그룹 + 저장된 상세코드 수 (상세코드가 있는 그룹 삭제 막기에 사용) */
+export interface CodeGroupWithCount extends CodeGroup {
+  detailCount: number;
+}
+
 /** code_detail 테이블 */
 export interface CodeDetail {
   groupCode: string;
@@ -44,4 +45,12 @@ export interface CodeDetail {
   remark: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** 일괄 저장 성공 응답 */
+export interface SaveResult<T> {
+  message: string;
+  counts: { created: number; updated: number; deleted: number };
+  /** 신규·수정한 행의 저장 후 값 (수정일시 포함) */
+  saved: T[];
 }

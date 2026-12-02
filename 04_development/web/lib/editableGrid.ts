@@ -19,6 +19,8 @@ import {
   type GridApi,
   type ValueFormatterParams,
 } from "ag-grid-community";
+import { ApiError, NETWORK_ERROR_MESSAGE } from "./api";
+import { type SaveRowError, type SaveSection, codeFieldIssues } from "./codeRules";
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 
@@ -219,15 +221,12 @@ interface CodeLikeRow {
   remark?: string;
 }
 
-function isBlank(v: unknown): boolean {
-  return v === null || v === undefined || String(v).trim() === "";
-}
-
 /**
- * 코드성 행 검증.
+ * 코드성 행 검증. 규칙과 문구는 서버와 같다(lib/codeRules.ts).
  * @param keyField 키 컬럼(코드/그룹코드)
  * @param nameField 이름 컬럼(코드명/그룹명)
- * @param existingKeys grid 에 보이지 않는 저장된 키 (검색 조건으로 걸러진 행). 중복 검사에 포함
+ * @param existingKeys grid 에 보이지 않는 저장된 키. 중복 검사에 포함.
+ *   DB 연결 후에는 화면이 모든 키를 알지 못하므로, 보이지 않는 행과의 중복은 서버가 검사해 알려준다.
  */
 export function validateCodeRows<T extends CodeLikeRow>(
   rows: EditRow<T>[],
@@ -252,35 +251,106 @@ export function validateCodeRows<T extends CodeLikeRow>(
   for (const r of active) {
     if (r._status === "") continue; // 변경하지 않은 행은 이미 저장된 값
     const key = String(r[cfg.keyField] ?? "").trim();
-    const name = r[cfg.nameField];
-
-    if (isBlank(key)) {
-      issues.push({ rowId: r._rowId, message: `${cfg.keyLabel}는 필수입니다.` });
-    } else {
-      if (key.length > 50)
-        issues.push({ rowId: r._rowId, message: `${cfg.keyLabel}는 최대 50자입니다.` });
-      if (r._status === "신규" && ((keyCount.get(key) ?? 0) > 1 || cfg.existingKeys.has(key)))
-        issues.push({ rowId: r._rowId, message: `${cfg.keyLabel} "${key}"가 중복됩니다.` });
-    }
-
-    if (isBlank(name)) {
-      issues.push({ rowId: r._rowId, message: `${cfg.nameLabel}은 필수입니다.` });
-    } else if (String(name).length > 100) {
-      issues.push({ rowId: r._rowId, message: `${cfg.nameLabel}은 최대 100자입니다.` });
-    }
-
-    if (cfg.hasSortOrder) {
-      const so = r.sortOrder;
-      if (so === null || so === undefined || !Number.isFinite(Number(so))) {
-        issues.push({ rowId: r._rowId, message: "정렬순서는 숫자로 입력해야 합니다." });
-      }
-    }
-
-    if (r.remark && r.remark.length > 500) {
-      issues.push({ rowId: r._rowId, message: "비고는 최대 500자입니다." });
-    }
+    const duplicated =
+      r._status === "신규" && ((keyCount.get(key) ?? 0) > 1 || cfg.existingKeys.has(key));
+    const messages = codeFieldIssues(
+      { key, name: r[cfg.nameField], sortOrder: r.sortOrder, remark: r.remark },
+      { keyLabel: cfg.keyLabel, nameLabel: cfg.nameLabel, hasSortOrder: cfg.hasSortOrder },
+      duplicated,
+    );
+    for (const message of messages) issues.push({ rowId: r._rowId, message });
   }
   return issues;
+}
+
+// ---------- 저장 API ----------
+
+/** 저장 요청 본문과, 요청 배열의 각 항목이 grid 의 어느 행인지 */
+export interface SavePlan<P> {
+  payload: { created: P[]; updated: P[]; deleted: Partial<P>[] };
+  rowIds: Record<SaveSection, string[]>;
+}
+
+/** grid 행을 저장 API 요청 { created, updated, deleted } 로 바꾼다 */
+export function buildSavePlan<T, P>(
+  rows: EditRow<T>[],
+  keyField: keyof T & keyof P & string,
+  toPayload: (r: EditRow<T>) => P,
+): SavePlan<P> {
+  const plan: SavePlan<P> = {
+    payload: { created: [], updated: [], deleted: [] },
+    rowIds: { created: [], updated: [], deleted: [] },
+  };
+  for (const r of rows) {
+    if (r._status === "신규") {
+      plan.payload.created.push(toPayload(r));
+      plan.rowIds.created.push(r._rowId);
+    } else if (r._status === "수정") {
+      plan.payload.updated.push(toPayload(r));
+      plan.rowIds.updated.push(r._rowId);
+    } else if (r._status === "삭제") {
+      plan.payload.deleted.push({ [keyField]: r[keyField] } as unknown as Partial<P>);
+      plan.rowIds.deleted.push(r._rowId);
+    }
+  }
+  return plan;
+}
+
+/** 서버가 알려준 오류 행(section, index)을 grid 행으로 바꾼다 */
+export function issuesFromServer(rowIds: Record<SaveSection, string[]>, errors: unknown[]): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  for (const e of errors as Partial<SaveRowError>[]) {
+    const ids = e && e.section ? rowIds[e.section] : undefined;
+    const rowId = ids && typeof e.index === "number" ? ids[e.index] : undefined;
+    if (rowId && typeof e.message === "string") issues.push({ rowId, message: e.message });
+  }
+  return issues;
+}
+
+/**
+ * 저장 성공 후 grid 행: 삭제 행은 없애고, 신규·수정 행은 서버가 돌려준 저장 값(수정일시 포함)으로 바꾼다.
+ * 행 순서는 그대로 둔다(목업과 같음).
+ */
+export function applySaved<T>(rows: EditRow<T>[], saved: T[], keyField: keyof T & string): EditRow<T>[] {
+  const byKey = new Map(saved.map((s) => [String(s[keyField]), s]));
+  return rows.flatMap((r) => {
+    if (r._status === "삭제") return [];
+    if (r._status === "") return [r];
+    const s = byKey.get(String(r[keyField] ?? "").trim());
+    return [{ ...(s ?? stripRow(r)), _rowId: r._rowId, _status: "" as RowStatus }];
+  });
+}
+
+export const VALIDATION_ERROR_TEXT = "입력 오류가 있어 저장하지 않았습니다. 아래 행을 확인하세요.";
+
+/**
+ * 저장 API 오류를 화면 메시지로 바꾼다. 서버가 오류 행을 알려주면 화면 검증과 같은 형식으로 보여준다.
+ * 401 은 /login 으로 이동 중이므로 null.
+ */
+export function saveErrorToMessage<T>(
+  e: unknown,
+  plan: SavePlan<unknown>,
+  api: GridApi<EditRow<T>> | undefined,
+  rows: EditRow<T>[],
+  keyField: keyof T & string,
+  keyLabel: string,
+): { message: GridMessage; issues: ValidationIssue[] } | null {
+  if (e instanceof ApiError) {
+    if (e.status === 401) return null;
+    const issues = issuesFromServer(plan.rowIds, e.errors);
+    if (issues.length > 0) {
+      return {
+        message: {
+          type: "error",
+          text: VALIDATION_ERROR_TEXT,
+          details: describeIssues(api, rows, issues, keyField, keyLabel),
+        },
+        issues,
+      };
+    }
+    return { message: { type: "error", text: e.message }, issues: [] };
+  }
+  return { message: { type: "error", text: NETWORK_ERROR_MESSAGE }, issues: [] };
 }
 
 /** 오류 목록을 "N행(코드: X): 메시지" 형식으로 바꾼다. N 은 grid 에 표시된 순서 */
@@ -306,4 +376,10 @@ export function describeIssues<T>(
 /** 문자열 앞뒤 공백 제거 */
 export function trimText(v: string | null | undefined): string {
   return (v ?? "").trim();
+}
+
+/** 조회 API 오류를 화면 메시지로 바꾼다. 401 은 /login 으로 이동 중이므로 null */
+export function loadErrorToMessage(e: unknown): GridMessage | null {
+  if (e instanceof ApiError) return e.status === 401 ? null : { type: "error", text: e.message };
+  return { type: "error", text: NETWORK_ERROR_MESSAGE };
 }
