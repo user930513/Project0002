@@ -189,7 +189,7 @@ export function textColumn<T>(
 export function sortOrderColumn<T>(): ColDef<EditRow<T>> {
   return {
     headerName: "정렬순서",
-    field: "sortOrder" as ColDef<EditRow<T>>["field"],
+    field: "sortOrd" as ColDef<EditRow<T>>["field"],
     width: 100,
     cellEditor: "agNumberCellEditor",
     cellEditorParams: { precision: 0 },
@@ -215,8 +215,8 @@ export interface ValidationIssue {
 }
 
 interface CodeLikeRow {
-  sortOrder?: number | null;
-  remark?: string;
+  sortOrd?: number | null;
+  rmk?: string;
 }
 
 function isBlank(v: unknown): boolean {
@@ -225,8 +225,8 @@ function isBlank(v: unknown): boolean {
 
 /**
  * 코드성 행 검증.
- * @param keyField 키 컬럼(코드/그룹코드)
- * @param nameField 이름 컬럼(코드명/그룹명)
+ * @param keyField 키 컬럼(코드/상세코드)
+ * @param nameField 이름 컬럼(코드명/상세코드명)
  * @param existingKeys grid 에 보이지 않는 저장된 키 (검색 조건으로 걸러진 행). 중복 검사에 포함
  */
 export function validateCodeRows<T extends CodeLikeRow>(
@@ -270,13 +270,13 @@ export function validateCodeRows<T extends CodeLikeRow>(
     }
 
     if (cfg.hasSortOrder) {
-      const so = r.sortOrder;
+      const so = r.sortOrd;
       if (so === null || so === undefined || !Number.isFinite(Number(so))) {
         issues.push({ rowId: r._rowId, message: "정렬순서는 숫자로 입력해야 합니다." });
       }
     }
 
-    if (r.remark && r.remark.length > 500) {
+    if (r.rmk && r.rmk.length > 500) {
       issues.push({ rowId: r._rowId, message: "비고는 최대 500자입니다." });
     }
   }

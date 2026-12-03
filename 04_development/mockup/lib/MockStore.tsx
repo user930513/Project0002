@@ -6,44 +6,54 @@
  */
 
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
-import {
-  initialCodeDetails,
-  initialCodeGroups,
-  initialCommonCodes,
-  initialUsers,
-} from "./mockData";
-import type { CodeDetail, CodeGroup, CommonCode, User } from "./types";
+import { ADMIN_USER_ID, initialCdDtl, initialCdMst, initialUsers } from "./mockData";
+import type { CdDtl, CdMst, UserMst } from "./types";
 
 interface MockStoreValue {
-  users: User[];
-  currentUser: User | null;
-  commonCodes: CommonCode[];
-  codeGroups: CodeGroup[];
-  codeDetails: CodeDetail[];
-  /** 로그인 흉내: 형식 검증을 통과하면 가짜 사용자로 로그인한다 */
-  login: () => void;
+  users: UserMst[];
+  currentUser: UserMst | null;
+  cdMst: CdMst[];
+  cdDtl: CdDtl[];
+  /**
+   * 로그인 흉내 (형식 검증은 화면에서 한다).
+   * - 회원가입한 계정의 이메일이면 그 계정으로 로그인한다.
+   * - 그 밖의 이메일이면 관리자 홍길동으로 로그인한다.
+   * 로그인할 사용자가 (삭제되어) 없으면 false.
+   */
+  login: (email: string) => boolean;
   logout: () => void;
   /** 이메일 중복이면 false */
   signup: (input: { name: string; email: string; password: string }) => boolean;
   /** 현재 비밀번호가 틀리면 false */
   changePassword: (currentPassword: string, newPassword: string) => boolean;
-  setCommonCodes: (next: CommonCode[]) => void;
-  setCodeGroups: (next: CodeGroup[]) => void;
-  setCodeDetails: (next: CodeDetail[]) => void;
+  setUsers: (next: UserMst[]) => void;
+  setCdMst: (next: CdMst[]) => void;
+  setCdDtl: (next: CdDtl[]) => void;
 }
 
 const MockStoreContext = createContext<MockStoreValue | null>(null);
 
 export function MockStoreProvider({ children }: { children: React.ReactNode }) {
-  const [users, setUsers] = useState<User[]>(initialUsers);
+  const [users, setUsers] = useState<UserMst[]>(initialUsers);
   const [currentUserId, setCurrentUserId] = useState<number | null>(null);
-  const [commonCodes, setCommonCodes] = useState<CommonCode[]>(initialCommonCodes);
-  const [codeGroups, setCodeGroups] = useState<CodeGroup[]>(initialCodeGroups);
-  const [codeDetails, setCodeDetails] = useState<CodeDetail[]>(initialCodeDetails);
+  /** 이번 목업 실행 중 회원가입으로 만든 사용자 */
+  const [signedUpIds, setSignedUpIds] = useState<Set<number>>(new Set());
+  const [cdMst, setCdMst] = useState<CdMst[]>(initialCdMst);
+  const [cdDtl, setCdDtl] = useState<CdDtl[]>(initialCdDtl);
 
-  const currentUser = users.find((u) => u.id === currentUserId) ?? null;
+  const currentUser = users.find((u) => u.userId === currentUserId) ?? null;
 
-  const login = useCallback(() => setCurrentUserId(initialUsers[0].id), []);
+  const login = useCallback(
+    (email: string) => {
+      const e = email.trim().toLowerCase();
+      const signedUp = users.find((u) => signedUpIds.has(u.userId) && u.email.toLowerCase() === e);
+      const target = signedUp ?? users.find((u) => u.userId === ADMIN_USER_ID);
+      if (!target) return false;
+      setCurrentUserId(target.userId);
+      return true;
+    },
+    [users, signedUpIds],
+  );
   const logout = useCallback(() => setCurrentUserId(null), []);
 
   const signup = useCallback(
@@ -51,19 +61,20 @@ export function MockStoreProvider({ children }: { children: React.ReactNode }) {
       const email = input.email.trim().toLowerCase();
       if (users.some((u) => u.email.toLowerCase() === email)) return false;
       const now = new Date().toISOString();
-      const nextId = Math.max(0, ...users.map((u) => u.id)) + 1;
+      const nextId = Math.max(0, ...users.map((u) => u.userId)) + 1;
       setUsers([
         ...users,
         {
-          id: nextId,
+          userId: nextId,
           email,
-          password: input.password,
-          name: input.name.trim(),
-          role: "USER",
-          createdAt: now,
-          updatedAt: now,
+          pwd: input.password,
+          userNm: input.name.trim(),
+          roleCd: "USER",
+          regDt: now,
+          updDt: now,
         },
       ]);
+      setSignedUpIds((prev) => new Set(prev).add(nextId));
       return true;
     },
     [users],
@@ -71,11 +82,11 @@ export function MockStoreProvider({ children }: { children: React.ReactNode }) {
 
   const changePassword = useCallback(
     (currentPassword: string, newPassword: string) => {
-      if (!currentUser || currentUser.password !== currentPassword) return false;
+      if (!currentUser || currentUser.pwd !== currentPassword) return false;
       const now = new Date().toISOString();
       setUsers(
         users.map((u) =>
-          u.id === currentUser.id ? { ...u, password: newPassword, updatedAt: now } : u,
+          u.userId === currentUser.userId ? { ...u, pwd: newPassword, updDt: now } : u,
         ),
       );
       return true;
@@ -87,18 +98,17 @@ export function MockStoreProvider({ children }: { children: React.ReactNode }) {
     () => ({
       users,
       currentUser,
-      commonCodes,
-      codeGroups,
-      codeDetails,
+      cdMst,
+      cdDtl,
       login,
       logout,
       signup,
       changePassword,
-      setCommonCodes,
-      setCodeGroups,
-      setCodeDetails,
+      setUsers,
+      setCdMst,
+      setCdDtl,
     }),
-    [users, currentUser, commonCodes, codeGroups, codeDetails, login, logout, signup, changePassword],
+    [users, currentUser, cdMst, cdDtl, login, logout, signup, changePassword],
   );
 
   return <MockStoreContext.Provider value={value}>{children}</MockStoreContext.Provider>;

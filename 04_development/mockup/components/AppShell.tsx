@@ -7,9 +7,10 @@ import MockBanner from "./MockBanner";
 import styles from "./AppShell.module.css";
 import { useMockStore } from "@/lib/MockStore";
 
+/** 좌측 메뉴. 사용자 관리는 관리자에게만 표시한다 (screen-design.md 3장) */
 const MENUS = [
-  { href: "/common-codes", label: "공통코드 관리" },
-  { href: "/code-groups", label: "코드그룹 관리" },
+  { href: "/users", label: "사용자 관리", adminOnly: true },
+  { href: "/codes", label: "코드 관리", adminOnly: false },
 ];
 
 const UNSAVED_MOVE_CONFIRM = "저장하지 않은 변경 사항이 있습니다. 이동할까요?";
@@ -73,22 +74,20 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     router.push("/login");
   }
 
-  const roleLabel = currentUser.role === "ADMIN" ? "관리자" : "일반";
+  const isAdmin = currentUser.roleCd === "ADMIN";
+  const roleLabel = isAdmin ? "관리자" : "일반";
+  const menus = MENUS.filter((m) => !m.adminOnly || isAdmin);
 
   return (
     <div className={styles.shell}>
       <MockBanner />
       <header className={styles.header}>
-        <Link
-          href="/common-codes"
-          className={styles.systemName}
-          onClickCapture={guardLink("/common-codes")}
-        >
+        <Link href="/codes" className={styles.systemName} onClickCapture={guardLink("/codes")}>
           기본 템플릿
         </Link>
         <div className={styles.userArea}>
           <span className={styles.userName}>
-            {currentUser.name}({roleLabel})
+            {currentUser.userNm}({roleLabel})
           </span>
           <Link
             href="/account/password"
@@ -105,7 +104,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <div className={styles.body}>
         <nav className={styles.sidebar} aria-label="메뉴">
           <ul className={styles.menu}>
-            {MENUS.map((m) => (
+            {menus.map((m) => (
               <li key={m.href}>
                 <Link
                   href={m.href}

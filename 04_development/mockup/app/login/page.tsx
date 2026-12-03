@@ -9,13 +9,17 @@ import styles from "@/components/Form.module.css";
 import { useMockStore } from "@/lib/MockStore";
 import { isBlank, isEmail } from "@/lib/validation";
 
-/** SCR-001 로그인. 목업이므로 형식 검증만 하고 통과하면 가짜 사용자로 로그인한다. */
+/**
+ * SCR-001 로그인. 목업이므로 형식 검증만 하고(비밀번호는 비교하지 않음) 통과하면 로그인한다.
+ * 회원가입한 계정의 이메일이면 그 계정으로, 그 밖의 이메일이면 관리자 홍길동으로 들어간다.
+ */
 export default function LoginPage() {
   const router = useRouter();
   const { login } = useMockStore();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
+  const [failed, setFailed] = useState(false);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -24,10 +28,14 @@ export default function LoginPage() {
     else if (!isEmail(email)) next.email = "이메일 형식이 올바르지 않습니다.";
     if (isBlank(password)) next.password = "비밀번호를 입력하세요.";
     setErrors(next);
+    setFailed(false);
     if (Object.keys(next).length > 0) return;
 
-    login();
-    router.push("/common-codes");
+    if (!login(email)) {
+      setFailed(true);
+      return;
+    }
+    router.push("/codes");
   }
 
   return (
@@ -38,6 +46,11 @@ export default function LoginPage() {
           <p className={styles.systemName}>기본 템플릿</p>
           <h1 className={styles.title}>로그인</h1>
           <form className={styles.form} onSubmit={handleSubmit} noValidate>
+            {failed && (
+              <div className={styles.formError} role="alert">
+                이메일 또는 비밀번호가 올바르지 않습니다.
+              </div>
+            )}
             <TextField
               id="email"
               label="이메일"
