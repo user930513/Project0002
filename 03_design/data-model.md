@@ -141,8 +141,8 @@
 
 | 테이블 | 데이터 |
 |---|---|
-| role_mst | `ADMIN` 관리자 (레벨 9), `USER` 일반 (레벨 1) |
-| user_grp | `ADMIN_GRP` 관리자 그룹 (롤 ADMIN), `DEFAULT` 기본 그룹 (롤 USER) |
+| role_mst | `ADMIN` 관리자 (레벨 9, 정렬 1), `USER` 일반 (레벨 1, 정렬 2) |
+| user_grp | `ADMIN_GRP` 관리자 그룹 (롤 ADMIN, 정렬 1), `DEFAULT` 기본 그룹 (롤 USER, 정렬 2) |
 | menu_mst | `SYS` 시스템 관리 (정렬 1), `BASE` 기준정보 (정렬 2) |
 | menu_dtl | SYS: `USER` 사용자 관리 `/users`, `GRP` 그룹 관리 `/groups`, `ROLE` 롤 관리 `/roles`, `MENU` 메뉴 관리 `/menus` / BASE: `CODE` 코드 관리 `/codes` |
 | menu_user_role | `DEFAULT` 그룹: 코드 관리 조회·저장 (지금까지 일반 사용자가 쓰던 범위와 같음) |
