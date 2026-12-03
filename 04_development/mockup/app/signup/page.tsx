@@ -11,7 +11,7 @@ import { PASSWORD_MIN_LENGTH, isBlank, isEmail } from "@/lib/validation";
 
 type Errors = { name?: string; email?: string; password?: string; passwordConfirm?: string };
 
-/** SCR-002 회원가입. 가입한 사용자는 권한 "일반"으로 메모리에만 추가된다. */
+/** SCR-002 회원가입. 가입한 사용자는 기본 그룹(DEFAULT)으로 메모리에만 추가된다 (R-024). */
 export default function SignupPage() {
   const router = useRouter();
   const { signup } = useMockStore();

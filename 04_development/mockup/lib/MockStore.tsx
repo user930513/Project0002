@@ -6,17 +6,42 @@
  */
 
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
-import { ADMIN_USER_ID, initialCdDtl, initialCdMst, initialUsers } from "./mockData";
-import type { CdDtl, CdMst, UserMst } from "./types";
+import {
+  ADMIN_USER_ID,
+  DEFAULT_GRP_CD,
+  initialCdDtl,
+  initialCdMst,
+  initialGroups,
+  initialMenuDtl,
+  initialMenuMst,
+  initialMenuUserRole,
+  initialRoles,
+  initialUsers,
+} from "./mockData";
+import type {
+  CdDtl,
+  CdMst,
+  MenuDtl,
+  MenuMst,
+  MenuUserRole,
+  RoleMst,
+  UserGrp,
+  UserMst,
+} from "./types";
 
 interface MockStoreValue {
   users: UserMst[];
   currentUser: UserMst | null;
   cdMst: CdMst[];
   cdDtl: CdDtl[];
+  roles: RoleMst[];
+  groups: UserGrp[];
+  menuMst: MenuMst[];
+  menuDtl: MenuDtl[];
+  menuUserRole: MenuUserRole[];
   /**
    * 로그인 흉내 (형식 검증은 화면에서 한다).
-   * - 회원가입한 계정의 이메일이면 그 계정으로 로그인한다.
+   * - 가짜 사용자 또는 회원가입한 사용자의 이메일이면 그 사용자로 로그인한다 (그룹별 화면 확인용, T-006).
    * - 그 밖의 이메일이면 관리자 홍길동으로 로그인한다.
    * 로그인할 사용자가 (삭제되어) 없으면 false.
    */
@@ -29,6 +54,11 @@ interface MockStoreValue {
   setUsers: (next: UserMst[]) => void;
   setCdMst: (next: CdMst[]) => void;
   setCdDtl: (next: CdDtl[]) => void;
+  setRoles: (next: RoleMst[]) => void;
+  setGroups: (next: UserGrp[]) => void;
+  setMenuMst: (next: MenuMst[]) => void;
+  setMenuDtl: (next: MenuDtl[]) => void;
+  setMenuUserRole: (next: MenuUserRole[]) => void;
 }
 
 const MockStoreContext = createContext<MockStoreValue | null>(null);
@@ -36,23 +66,26 @@ const MockStoreContext = createContext<MockStoreValue | null>(null);
 export function MockStoreProvider({ children }: { children: React.ReactNode }) {
   const [users, setUsers] = useState<UserMst[]>(initialUsers);
   const [currentUserId, setCurrentUserId] = useState<number | null>(null);
-  /** 이번 목업 실행 중 회원가입으로 만든 사용자 */
-  const [signedUpIds, setSignedUpIds] = useState<Set<number>>(new Set());
   const [cdMst, setCdMst] = useState<CdMst[]>(initialCdMst);
   const [cdDtl, setCdDtl] = useState<CdDtl[]>(initialCdDtl);
+  const [roles, setRoles] = useState<RoleMst[]>(initialRoles);
+  const [groups, setGroups] = useState<UserGrp[]>(initialGroups);
+  const [menuMst, setMenuMst] = useState<MenuMst[]>(initialMenuMst);
+  const [menuDtl, setMenuDtl] = useState<MenuDtl[]>(initialMenuDtl);
+  const [menuUserRole, setMenuUserRole] = useState<MenuUserRole[]>(initialMenuUserRole);
 
   const currentUser = users.find((u) => u.userId === currentUserId) ?? null;
 
   const login = useCallback(
     (email: string) => {
       const e = email.trim().toLowerCase();
-      const signedUp = users.find((u) => signedUpIds.has(u.userId) && u.email.toLowerCase() === e);
-      const target = signedUp ?? users.find((u) => u.userId === ADMIN_USER_ID);
+      const known = users.find((u) => u.email.toLowerCase() === e);
+      const target = known ?? users.find((u) => u.userId === ADMIN_USER_ID);
       if (!target) return false;
       setCurrentUserId(target.userId);
       return true;
     },
-    [users, signedUpIds],
+    [users],
   );
   const logout = useCallback(() => setCurrentUserId(null), []);
 
@@ -69,12 +102,11 @@ export function MockStoreProvider({ children }: { children: React.ReactNode }) {
           email,
           pwd: input.password,
           userNm: input.name.trim(),
-          roleCd: "USER",
+          grpCd: DEFAULT_GRP_CD,
           regDt: now,
           updDt: now,
         },
       ]);
-      setSignedUpIds((prev) => new Set(prev).add(nextId));
       return true;
     },
     [users],
@@ -100,6 +132,11 @@ export function MockStoreProvider({ children }: { children: React.ReactNode }) {
       currentUser,
       cdMst,
       cdDtl,
+      roles,
+      groups,
+      menuMst,
+      menuDtl,
+      menuUserRole,
       login,
       logout,
       signup,
@@ -107,8 +144,27 @@ export function MockStoreProvider({ children }: { children: React.ReactNode }) {
       setUsers,
       setCdMst,
       setCdDtl,
+      setRoles,
+      setGroups,
+      setMenuMst,
+      setMenuDtl,
+      setMenuUserRole,
     }),
-    [users, currentUser, cdMst, cdDtl, login, logout, signup, changePassword],
+    [
+      users,
+      currentUser,
+      cdMst,
+      cdDtl,
+      roles,
+      groups,
+      menuMst,
+      menuDtl,
+      menuUserRole,
+      login,
+      logout,
+      signup,
+      changePassword,
+    ],
   );
 
   return <MockStoreContext.Provider value={value}>{children}</MockStoreContext.Provider>;
