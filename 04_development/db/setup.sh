@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 클라우드 세션 VM에 설치된 PostgreSQL 16을 켜고, DB·계정·테이블·샘플 데이터·개발용 관리자 계정을 만든다.
+# 클라우드 세션 VM에 설치된 PostgreSQL 16을 켜고, DB·계정·테이블(user_mst, cd_mst, cd_dtl)·샘플 데이터·
+# 개발용 관리자 계정을 만든다. 예전 테이블(users, common_code, code_group, code_detail)이 있으면 지운다(01_schema.sql).
 # 여러 번 실행해도 안전하다. 로컬 개발 전용.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -28,7 +29,7 @@ done
 # 비밀번호는 환경변수 ADMIN_PASSWORD (기본값 admin1234, 로컬 개발 전용)
 ADMIN_EMAIL="admin@example.com"
 ADMIN_NAME="홍길동"
-if [ -n "$(psql -h localhost -U "${DB_USER}" -d "${DB_NAME}" -qAt -c "SELECT 1 FROM users WHERE email = '${ADMIN_EMAIL}'")" ]; then
+if [ -n "$(psql -h localhost -U "${DB_USER}" -d "${DB_NAME}" -qAt -c "SELECT 1 FROM user_mst WHERE email = '${ADMIN_EMAIL}'")" ]; then
   echo "관리자 계정 ${ADMIN_EMAIL}: 이미 있어 건너뜀"
 else
   command -v node >/dev/null || { echo "관리자 비밀번호 해시에 Node.js 가 필요합니다." >&2; exit 1; }
@@ -42,7 +43,7 @@ else
   ')"
   psql -h localhost -U "${DB_USER}" -d "${DB_NAME}" -v ON_ERROR_STOP=1 -q \
     -v email="${ADMIN_EMAIL}" -v name="${ADMIN_NAME}" -v hash="${ADMIN_HASH}" <<'SQL'
-INSERT INTO users (email, password_hash, name, role)
+INSERT INTO user_mst (email, pwd_hash, user_nm, role_cd)
 VALUES (:'email', :'hash', :'name', 'ADMIN')
 ON CONFLICT (email) DO NOTHING;
 SQL
