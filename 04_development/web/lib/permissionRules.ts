@@ -43,6 +43,8 @@ export const SELF_GRP_ADMIN_SAVE = "본인 그룹의 그룹 관리 저장 권한
 export const ROLE_REQUIRED = "롤은 필수입니다.";
 export const SAVE_GROUP_FIRST = "그룹을 먼저 저장하세요.";
 export const TOP_LEVEL_LOCKED = "최고 레벨 롤이라 모든 화면을 쓸 수 있습니다.";
+/** 최고 레벨 롤 그룹의 화면 권한 저장을 서버가 거절할 때 (D-031). 화면은 [저장]을 숨기므로 API 를 직접 부를 때 나온다 */
+export const TOP_LEVEL_SAVE_REJECTED = "최고 레벨 롤의 그룹은 화면 권한을 저장할 수 없습니다.";
 export const SAVE_NEEDS_READ = "저장 권한은 조회 권한이 있을 때만 줄 수 있습니다.";
 
 // ---------- 롤 관리 (SCR-007) ----------
