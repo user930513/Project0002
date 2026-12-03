@@ -1,7 +1,43 @@
--- 샘플 데이터 (D-020: 예전 코드그룹 4건 → cd_mst, 예전 상세코드 18건 → cd_dtl)
--- 정렬순서와 순서는 승인된 2차 목업(04_development/mockup/lib/mockData.ts)과 같다.
+-- 기초 데이터
+-- 1) 권한 기초 데이터 (data-model.md "권한 기초 데이터", D-026. 롤·그룹 정렬순서는 D-029)
+-- 2) 샘플 데이터 (D-020: 예전 코드그룹 4건 → cd_mst, 예전 상세코드 18건 → cd_dtl)
+-- 정렬순서와 순서는 승인된 3차 목업(04_development/mockup/lib/mockData.ts)과 같다.
+-- 목업 확인용 VIEWER 그룹은 넣지 않는다.
 -- user_mst(개발용 관리자)는 setup.sh 가 비밀번호 해시를 만들어 넣는다.
 -- 이미 있는 행은 건너뛴다.
+
+-- ---------- 권한 기초 데이터 ----------
+
+INSERT INTO role_mst (role_cd, role_nm, role_lvl, sort_ord, use_yn, rmk) VALUES
+  ('ADMIN', '관리자', 9, 1, true, NULL),
+  ('USER',  '일반',   1, 2, true, NULL)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO user_grp (grp_cd, grp_nm, role_cd, sort_ord, use_yn, rmk) VALUES
+  ('ADMIN_GRP', '관리자 그룹', 'ADMIN', 1, true, NULL),
+  ('DEFAULT',   '기본 그룹',   'USER',  2, true, NULL)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO menu_mst (menu_cd, menu_nm, sort_ord, use_yn) VALUES
+  ('SYS',  '시스템 관리', 1, true),
+  ('BASE', '기준정보',    2, true)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO menu_dtl (menu_cd, menu_dtl_cd, menu_dtl_nm, menu_url, sort_ord, use_yn) VALUES
+  ('SYS',  'USER', '사용자 관리', '/users',  1, true),
+  ('SYS',  'GRP',  '그룹 관리',   '/groups', 2, true),
+  ('SYS',  'ROLE', '롤 관리',     '/roles',  3, true),
+  ('SYS',  'MENU', '메뉴 관리',   '/menus',  4, true),
+  ('BASE', 'CODE', '코드 관리',   '/codes',  1, true)
+ON CONFLICT DO NOTHING;
+
+-- DEFAULT 그룹: 코드 관리 조회·저장 (지금까지 일반 사용자가 쓰던 범위와 같음).
+-- ADMIN_GRP 는 최고 레벨 롤이라 행이 없어도 모든 화면을 쓴다 (R-026)
+INSERT INTO menu_user_role (grp_cd, menu_cd, menu_dtl_cd, read_yn, save_yn) VALUES
+  ('DEFAULT', 'BASE', 'CODE', true, true)
+ON CONFLICT DO NOTHING;
+
+-- ---------- 샘플 데이터 (D-020) ----------
 
 INSERT INTO cd_mst (cd, cd_nm, sort_ord, use_yn, rmk) VALUES
   ('USER_STATUS',  '사용자 상태', 1, true, NULL),

@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getPool } from "@/lib/server/db";
 import { BAD_REQUEST_MESSAGE, errorJson, readJsonObject, withErrors } from "@/lib/server/http";
 import { getDummyHash, verifyPassword } from "@/lib/server/password";
-import { SESSION_COOKIE, createSessionValue, sessionCookieOptions, type RoleCd } from "@/lib/server/session";
+import { SESSION_COOKIE, createSessionValue, sessionCookieOptions } from "@/lib/server/session";
 import { isBlank, isEmail } from "@/lib/validation";
 
 /** 이메일이 없는지 비밀번호가 틀렸는지 구분하지 않는다 (tech-design.md 3장, SCR-001) */
@@ -25,9 +25,8 @@ export const POST = withErrors(async (request: NextRequest) => {
     user_id: string;
     email: string;
     user_nm: string;
-    role_cd: RoleCd;
     pwd_hash: string;
-  }>("SELECT user_id, email, user_nm, role_cd, pwd_hash FROM user_mst WHERE email = $1", [
+  }>("SELECT user_id, email, user_nm, pwd_hash FROM user_mst WHERE email = $1", [
     email.trim().toLowerCase(),
   ]);
   const user = rows[0];
@@ -39,9 +38,9 @@ export const POST = withErrors(async (request: NextRequest) => {
     userId: Number(user.user_id),
     email: user.email,
     userNm: user.user_nm,
-    roleCd: user.role_cd,
   };
-  const res = NextResponse.json({ userNm: user.user_nm, email: user.email, roleCd: user.role_cd });
+  // 권한은 쿠키에 담지 않는다. 화면은 GET /api/auth/me, /api/auth/menus 로 DB 의 현재 권한을 읽는다
+  const res = NextResponse.json({ userNm: user.user_nm, email: user.email });
   res.cookies.set(SESSION_COOKIE, createSessionValue(sessionUser), sessionCookieOptions);
   return res;
 });

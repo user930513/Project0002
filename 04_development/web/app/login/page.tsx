@@ -36,8 +36,8 @@ export default function LoginPage() {
         redirectOn401: false,
       });
       setPassword("");
-      // 로그인하면 모든 사용자에게 공통인 코드 관리로 보낸다 (screen-design.md 2장)
-      router.push("/codes");
+      // 로그인하면 "/" 를 거쳐 조회 권한이 있는 첫 번째 화면으로 간다 (screen-design.md 2장)
+      router.push("/");
     } catch (err) {
       // 401: "이메일 또는 비밀번호가 올바르지 않습니다." (서버 문구)
       const fe = fieldErrors(err);

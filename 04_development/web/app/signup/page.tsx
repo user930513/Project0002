@@ -10,7 +10,7 @@ import { PASSWORD_MIN_LENGTH, isBlank, isEmail } from "@/lib/validation";
 
 type Errors = { name?: string; email?: string; password?: string; passwordConfirm?: string };
 
-/** SCR-002 회원가입. POST /api/auth/signup. 가입한 사용자의 권한은 "일반"(USER) */
+/** SCR-002 회원가입. POST /api/auth/signup. 가입한 사용자는 기본 그룹(DEFAULT)에 들어간다 (R-024) */
 export default function SignupPage() {
   const router = useRouter();
   const [formError, setFormError] = useState<string | null>(null);

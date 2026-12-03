@@ -3,7 +3,7 @@
 import { AgGridReact } from "ag-grid-react";
 import type { ColDef, SelectionChangedEvent } from "ag-grid-community";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useUnsavedChangesGuard } from "@/components/AppShell";
+import { useScreenPermission, useUnsavedChangesGuard } from "@/components/AppShell";
 import GridSection from "@/components/GridSection";
 import PageTitle from "@/components/PageTitle";
 import styles from "@/components/GridPage.module.css";
@@ -23,6 +23,7 @@ import {
   gridLocaleText,
   gridTheme,
   loadErrorToMessage,
+  readOnlyColumns,
   saveErrorToMessage,
   sortOrderColumn,
   statusColumn,
@@ -75,8 +76,12 @@ function detailsUrl(cd: string): string {
 const defaultColDef: ColDef = { resizable: true, sortable: true, suppressMovable: true };
 const rowSelection = { mode: "singleRow", checkboxes: false, enableClickSelection: true } as const;
 
-/** SCR-005 코드 관리 (2-grid, 마스터-디테일: cd_mst - cd_dtl) */
+/**
+ * SCR-005 코드 관리 (2-grid, 마스터-디테일: cd_mst - cd_dtl)
+ * 저장 권한이 없으면 [행 추가]·[행 삭제]·[저장]을 숨기고 편집할 수 없다 (screen-design.md 4장)
+ */
 export default function CodesPage() {
+  const readOnly = !useScreenPermission().save;
   const masterRef = useRef<AgGridReact<MstRow>>(null);
   const detailRef = useRef<AgGridReact<DtlRow>>(null);
 
@@ -120,33 +125,41 @@ export default function CodesPage() {
 
   // ---------- 컬럼 ----------
   const masterColumns = useMemo<ColDef<MstRow>[]>(
-    () => [
-      statusColumn<CdMst>(),
-      textColumn<CdMst>("코드", "cd", 50, {
-        width: 180,
-        editable: editableFor<CdMst>("cd"),
-      }),
-      textColumn<CdMst>("코드명", "cdNm", 100, { flex: 1, minWidth: 180 }),
-      sortOrderColumn<CdMst>(),
-      usageColumn<CdMst>(),
-      textColumn<CdMst>("비고", "rmk", 500, { flex: 1.5, minWidth: 200 }),
-    ],
-    [],
+    () =>
+      readOnlyColumns<CdMst>(
+        [
+          statusColumn<CdMst>(),
+          textColumn<CdMst>("코드", "cd", 50, {
+            width: 180,
+            editable: editableFor<CdMst>("cd"),
+          }),
+          textColumn<CdMst>("코드명", "cdNm", 100, { flex: 1, minWidth: 180 }),
+          sortOrderColumn<CdMst>(),
+          usageColumn<CdMst>(),
+          textColumn<CdMst>("비고", "rmk", 500, { flex: 1.5, minWidth: 200 }),
+        ],
+        readOnly,
+      ),
+    [readOnly],
   );
 
   const detailColumns = useMemo<ColDef<DtlRow>[]>(
-    () => [
-      statusColumn<CdDtl>(),
-      textColumn<CdDtl>("상세코드", "dtlCd", 50, {
-        width: 180,
-        editable: editableFor<CdDtl>("dtlCd"),
-      }),
-      textColumn<CdDtl>("상세코드명", "dtlCdNm", 100, { flex: 1, minWidth: 180 }),
-      sortOrderColumn<CdDtl>(),
-      usageColumn<CdDtl>(),
-      textColumn<CdDtl>("비고", "rmk", 500, { flex: 1.5, minWidth: 200 }),
-    ],
-    [],
+    () =>
+      readOnlyColumns<CdDtl>(
+        [
+          statusColumn<CdDtl>(),
+          textColumn<CdDtl>("상세코드", "dtlCd", 50, {
+            width: 180,
+            editable: editableFor<CdDtl>("dtlCd"),
+          }),
+          textColumn<CdDtl>("상세코드명", "dtlCdNm", 100, { flex: 1, minWidth: 180 }),
+          sortOrderColumn<CdDtl>(),
+          usageColumn<CdDtl>(),
+          textColumn<CdDtl>("비고", "rmk", 500, { flex: 1.5, minWidth: 200 }),
+        ],
+        readOnly,
+      ),
+    [readOnly],
   );
 
   const masterRowClassRules = useMemo(
@@ -438,6 +451,7 @@ export default function CodesPage() {
 
       <GridSection
         title="코드"
+        readOnly={readOnly}
         onAdd={handleMasterAdd}
         onDelete={handleMasterDelete}
         onSave={handleMasterSave}
@@ -463,7 +477,8 @@ export default function CodesPage() {
 
       <GridSection
         title={`상세코드 : ${selectedMst ? selectedMst.cdNm || "(코드명 없음)" : "선택한 코드 없음"}`}
-        hint={detailAddBlockedReason ?? undefined}
+        hint={readOnly ? undefined : (detailAddBlockedReason ?? undefined)}
+        readOnly={readOnly}
         addDisabled={!!detailAddBlockedReason}
         onAdd={handleDetailAdd}
         onDelete={handleDetailDelete}

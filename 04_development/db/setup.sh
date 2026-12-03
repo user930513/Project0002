@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# 클라우드 세션 VM에 설치된 PostgreSQL 16을 켜고, DB·계정·테이블(user_mst, cd_mst, cd_dtl)·샘플 데이터·
-# 개발용 관리자 계정을 만든다. 예전 테이블(users, common_code, code_group, code_detail)이 있으면 지운다(01_schema.sql).
+# 클라우드 세션 VM에 설치된 PostgreSQL 16을 켜고, DB·계정·테이블·기초 데이터·개발용 관리자 계정을 만든다.
+#   01_schema.sql          테이블 생성 (예전 테이블 users, common_code, code_group, code_detail 이 있으면 지움)
+#   02_seed.sql            권한 기초 데이터(롤·그룹·메뉴·화면 권한)와 코드 샘플 데이터
+#   03_migrate_user_grp.sql 예전 구조의 user_mst(role_cd)가 있으면 grp_cd 로 옮김 (ADMIN → ADMIN_GRP, 그 밖 → DEFAULT)
 # 여러 번 실행해도 안전하다. 로컬 개발 전용.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -21,11 +23,11 @@ if [ -z "$(psql_admin "-c \"SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'
 fi
 
 export PGPASSWORD="${DB_PASSWORD}"
-for f in 01_schema.sql 02_seed.sql; do
+for f in 01_schema.sql 02_seed.sql 03_migrate_user_grp.sql; do
   psql -h localhost -U "${DB_USER}" -d "${DB_NAME}" -v ON_ERROR_STOP=1 -q -f "$f"
 done
 
-# 개발용 관리자 계정 (03_design/tech-design.md 3장). 이미 있으면 건너뛴다.
+# 개발용 관리자 계정 (03_design/tech-design.md 3장). 관리자 그룹 ADMIN_GRP(최고 레벨 롤). 이미 있으면 건너뛴다.
 # 비밀번호는 환경변수 ADMIN_PASSWORD (기본값 admin1234, 로컬 개발 전용)
 ADMIN_EMAIL="admin@example.com"
 ADMIN_NAME="홍길동"
@@ -43,8 +45,8 @@ else
   ')"
   psql -h localhost -U "${DB_USER}" -d "${DB_NAME}" -v ON_ERROR_STOP=1 -q \
     -v email="${ADMIN_EMAIL}" -v name="${ADMIN_NAME}" -v hash="${ADMIN_HASH}" <<'SQL'
-INSERT INTO user_mst (email, pwd_hash, user_nm, role_cd)
-VALUES (:'email', :'hash', :'name', 'ADMIN')
+INSERT INTO user_mst (email, pwd_hash, user_nm, grp_cd)
+VALUES (:'email', :'hash', :'name', 'ADMIN_GRP')
 ON CONFLICT (email) DO NOTHING;
 SQL
   echo "관리자 계정 ${ADMIN_EMAIL}: 만듦"
