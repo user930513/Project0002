@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import type { SaveRowError, SaveSection } from "../codeRules";
-import type { RoleCd, UserMst } from "../types";
+import type { UserMst } from "../types";
+import { GRP_REQUIRED, SELF_DELETE_BLOCKED, SELF_GRP_CHANGE_BLOCKED } from "../permissionRules";
 import { userNmIssue } from "../userRules";
 import { iso, readSections, ValidationFailed, VALIDATION_FAILED_MESSAGE } from "./codeSave";
 import { withTransaction } from "./db";
@@ -9,25 +10,27 @@ import type { SessionUser } from "./session";
 
 /**
  * 사용자(user_mst) 일괄 저장 (SCR-004, tech-design.md 5장).
- * 요청: { updated: [{ userId, userNm, roleCd }], deleted: [{ userId }] }. 추가는 없다(회원가입으로만, D-019).
+ * 요청: { updated: [{ userId, userNm, grpCd }], deleted: [{ userId }] }. 추가는 없다(회원가입으로만, D-019).
  * - 한 번의 저장은 트랜잭션 하나. 하나라도 실패하면 전부 되돌리고 오류 행을 알려준다.
- * - 본인 계정 삭제와 본인 권한 변경은 서버에서도 거절한다.
+ * - 본인 계정 삭제와 본인 그룹 변경은 서버에서도 거절한다 (D-028).
+ * - 그룹은 필수이고 저장된 그룹이어야 한다. 새로 고르는 그룹은 "사용"인 그룹만 (화면의 선택 목록과 같음).
  * - 비밀번호는 다루지 않는다.
+ * - 본인은 쿠키의 user_id 로 판단한다 (user_id 는 바뀌지 않는다).
  */
 
-export const SELF_DELETE_BLOCKED = "본인 계정은 삭제할 수 없습니다.";
-export const SELF_ROLE_CHANGE_BLOCKED = "본인 권한은 바꿀 수 없습니다.";
+export const GRP_NOT_FOUND = "저장된 데이터에 없는 그룹입니다. 다시 조회하세요.";
+export const GRP_UNUSED_PICK = "사용하지 않는 그룹은 고를 수 없습니다.";
 export const USER_NOT_FOUND = "저장된 데이터에 없는 사용자입니다. 다시 조회하세요.";
 export const USER_CREATE_NOT_ALLOWED = "사용자 추가는 회원가입으로만 할 수 있습니다.";
 
-export const USER_COLUMNS = "user_id, email, user_nm, role_cd, reg_dt, upd_dt";
+export const USER_COLUMNS = "user_id, email, user_nm, grp_cd, reg_dt, upd_dt";
 
 export function userToApi(r: Record<string, unknown>): UserMst {
   return {
     userId: Number(r.user_id),
     email: String(r.email),
     userNm: String(r.user_nm),
-    roleCd: r.role_cd as RoleCd,
+    grpCd: String(r.grp_cd),
     regDt: iso(r.reg_dt),
     updDt: iso(r.upd_dt),
   };
@@ -49,8 +52,8 @@ export async function saveUserRows(body: Record<string, unknown> | null, me: Ses
       // 저장하는 동안 대상 사용자가 바뀌지 않도록 잠근다
       const existing = new Map(
         (
-          await client.query<{ user_id: string; email: string; role_cd: RoleCd }>(
-            "SELECT user_id, email, role_cd FROM user_mst WHERE user_id = ANY($1) FOR UPDATE",
+          await client.query<{ user_id: string; email: string; grp_cd: string }>(
+            "SELECT user_id, email, grp_cd FROM user_mst WHERE user_id = ANY($1) FOR UPDATE",
             [ids],
           )
         ).rows.map((r) => [Number(r.user_id), r]),
@@ -80,14 +83,27 @@ export async function saveUserRows(body: Record<string, unknown> | null, me: Ses
         deletedIds.push(id);
       });
 
+      // 고르는 그룹 (저장하는 동안 지워지지 않게 잠근다)
+      const grpCds = sections.updated
+        .map((item) => (typeof item.grpCd === "string" ? item.grpCd.trim() : ""))
+        .filter(Boolean);
+      const groups = new Map(
+        (
+          await client.query<{ grp_cd: string; use_yn: boolean }>(
+            "SELECT grp_cd, use_yn FROM user_grp WHERE grp_cd = ANY($1) FOR SHARE",
+            [grpCds],
+          )
+        ).rows.map((r) => [r.grp_cd, r.use_yn]),
+      );
+
       // ---------- 수정 대상 ----------
-      const updatedRows: { userId: number; userNm: string; roleCd: RoleCd }[] = [];
+      const updatedRows: { userId: number; userNm: string; grpCd: string }[] = [];
       sections.updated.forEach((item, i) => {
         const id = idOf(item);
         const nm = item.userNm;
-        const role = item.roleCd;
-        if (id === null || typeof nm !== "string" || (role !== "ADMIN" && role !== "USER"))
+        if (id === null || typeof nm !== "string" || typeof item.grpCd !== "string")
           return push("updated", i, keyFor(id), BAD_REQUEST_MESSAGE);
+        const grp = item.grpCd.trim();
         const key = keyFor(id);
         const issues: string[] = [];
         const nmIssue = userNmIssue(nm);
@@ -95,10 +111,13 @@ export async function saveUserRows(body: Record<string, unknown> | null, me: Ses
         const cur = existing.get(id);
         if ((count.get(id) ?? 0) > 1)
           issues.push("같은 사용자를 한 번에 여러 번 수정하거나 삭제할 수 없습니다.");
+        if (!grp) issues.push(GRP_REQUIRED);
+        else if (!groups.has(grp)) issues.push(GRP_NOT_FOUND);
+        else if (!groups.get(grp) && grp !== cur?.grp_cd) issues.push(GRP_UNUSED_PICK);
         if (!cur) issues.push(USER_NOT_FOUND);
-        else if (id === me.userId && role !== cur.role_cd) issues.push(SELF_ROLE_CHANGE_BLOCKED);
+        else if (id === me.userId && grp !== cur.grp_cd) issues.push(SELF_GRP_CHANGE_BLOCKED);
         issues.forEach((m) => push("updated", i, key, m));
-        updatedRows.push({ userId: id, userNm: nm.trim(), roleCd: role });
+        updatedRows.push({ userId: id, userNm: nm.trim(), grpCd: grp });
       });
 
       if (errors.length > 0) throw new ValidationFailed(400, VALIDATION_FAILED_MESSAGE, errors);
@@ -110,8 +129,8 @@ export async function saveUserRows(body: Record<string, unknown> | null, me: Ses
       const saved: UserMst[] = [];
       for (const r of updatedRows) {
         const res = await client.query(
-          `UPDATE user_mst SET user_nm = $2, role_cd = $3, upd_dt = now() WHERE user_id = $1 RETURNING ${USER_COLUMNS}`,
-          [r.userId, r.userNm, r.roleCd],
+          `UPDATE user_mst SET user_nm = $2, grp_cd = $3, upd_dt = now() WHERE user_id = $1 RETURNING ${USER_COLUMNS}`,
+          [r.userId, r.userNm, r.grpCd],
         );
         saved.push(userToApi(res.rows[0]));
       }

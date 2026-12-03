@@ -2,12 +2,13 @@ import type { NextRequest } from "next/server";
 import { getPool } from "@/lib/server/db";
 import { BAD_REQUEST_MESSAGE, errorJson, readJsonObject, withErrors } from "@/lib/server/http";
 import { hashPassword } from "@/lib/server/password";
+import { DEFAULT_GRP_CD } from "@/lib/permissionRules";
 import { PASSWORD_MIN_LENGTH, isBlank, isEmail } from "@/lib/validation";
 
 const EMAIL_MAX_LENGTH = 255; // user_mst.email varchar(255)
 const NAME_MAX_LENGTH = 100; // user_mst.user_nm varchar(100)
 
-/** POST /api/auth/signup 회원가입. 권한은 USER (tech-design.md 3장, SCR-002) */
+/** POST /api/auth/signup 회원가입. 기본 그룹 DEFAULT 에 넣는다 (tech-design.md 3장, SCR-002, R-024) */
 export const POST = withErrors(async (request: NextRequest) => {
   const body = await readJsonObject(request);
   if (!body) return errorJson(400, BAD_REQUEST_MESSAGE);
@@ -37,9 +38,9 @@ export const POST = withErrors(async (request: NextRequest) => {
 
   const passwordHash = await hashPassword(password);
   const { rowCount } = await getPool().query(
-    `INSERT INTO user_mst (email, pwd_hash, user_nm, role_cd) VALUES ($1, $2, $3, 'USER')
+    `INSERT INTO user_mst (email, pwd_hash, user_nm, grp_cd) VALUES ($1, $2, $3, $4)
      ON CONFLICT (email) DO NOTHING`,
-    [email.trim().toLowerCase(), passwordHash, name.trim()],
+    [email.trim().toLowerCase(), passwordHash, name.trim(), DEFAULT_GRP_CD],
   );
   if (rowCount === 0)
     return errorJson(409, "이미 가입된 이메일입니다.", [{ field: "email", message: "이미 가입된 이메일입니다." }]);

@@ -11,6 +11,14 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // "/" 는 /codes 로 보내므로 함께 막는다
-  matcher: ["/", "/users/:path*", "/codes/:path*", "/account/:path*"],
+  // "/" 는 첫 허용 화면으로 보내므로 함께 막는다. 화면 권한은 공통 레이아웃(AppShell)과 각 API 가 확인한다
+  matcher: [
+    "/",
+    "/users/:path*",
+    "/codes/:path*",
+    "/groups/:path*",
+    "/roles/:path*",
+    "/menus/:path*",
+    "/account/:path*",
+  ],
 };

@@ -8,38 +8,89 @@ import {
 } from "../codeRules";
 import { pgErrorCode, withTransaction } from "./db";
 import { BAD_REQUEST_MESSAGE, errorJson } from "./http";
+import type { SessionUser } from "./session";
 
 /**
- * 코드성 테이블(cd_mst, cd_dtl) 일괄 저장.
+ * 코드성 테이블(키 + 이름 + 정렬순서 + 사용여부 [+ 비고] [+ 추가 컬럼]) 일괄 저장.
+ * cd_mst, cd_dtl, role_mst, user_grp, menu_mst, menu_dtl 이 같은 처리를 쓴다.
  * 요청: { created: [], updated: [], deleted: [] }
  * - 한 번의 저장은 트랜잭션 하나. 하나라도 실패하면 전부 되돌리고 오류 행을 알려준다(tech-design.md 5장).
- * - 화면과 같은 검증(필수값, 길이, 중복, 정렬순서 숫자)을 서버에서 다시 한다.
+ * - 화면과 같은 검증(필수값, 길이, 중복, 정렬순서 숫자)을 서버에서 다시 하고,
+ *   테이블별 규칙(삭제 제한·본인 보호·핵심 화면 보호 등)은 spec.check 에서 한다.
  * - 처리 순서: 검증 → 삭제 → 수정 → 신규. (화면처럼 같은 저장에서 지운 코드를 다시 추가할 수 있다)
  */
 
+/** 키·이름 말고 화면에서 편집하는 컬럼 (예: 롤의 레벨, 그룹의 롤, 소메뉴의 경로) */
+export interface ExtraField {
+  /** 요청 JSON 의 필드 이름 */
+  field: string;
+  /** 테이블 컬럼 이름 */
+  col: string;
+  /** 값 타입 확인·정리. 타입이 틀리면 INVALID (요청 형식 오류) */
+  parse: (v: unknown) => unknown;
+}
+export const INVALID = Symbol("invalid");
+
+export interface CleanRow {
+  key: string;
+  name: string;
+  sortOrd: number;
+  useYn: boolean;
+  rmk: string | null;
+  /** ExtraField 값 (field 이름 → 값) */
+  extra: Record<string, unknown>;
+}
+
+/** 테이블별 추가 검증에 넘기는 값 */
+export interface SaveCheckContext {
+  client: PoolClient;
+  me: SessionUser;
+  /** 상위 행 아래만 저장할 때 상위 키 (상세코드의 코드, 소메뉴의 대메뉴) */
+  scopeValue?: string;
+  /** 저장된 행 (키 → 행. DB 컬럼 이름 그대로). 저장하는 동안 잠겨 있다 */
+  existing: Map<string, Record<string, unknown>>;
+  /** 형식이 맞고 저장된 데이터에 있는 삭제 대상 */
+  deleted: { index: number; key: string }[];
+  /** 형식이 맞는 수정 대상 */
+  updated: { index: number; row: CleanRow }[];
+  /** 형식이 맞는 신규 대상 */
+  created: { index: number; row: CleanRow }[];
+  push: (section: SaveSection, index: number, key: string, message: string) => void;
+}
+
 export interface CodeTableSpec<T> {
-  table: "cd_mst" | "cd_dtl";
+  table: string;
   keyCol: string;
   nameCol: string;
   /** 요청 JSON 의 키·이름 필드 이름 */
   keyField: string;
   nameField: string;
   labels: CodeRuleLabels;
+  /** 비고(rmk) 컬럼이 있는지. 기본 true (menu_mst, menu_dtl 은 없음) */
+  hasRmk?: boolean;
+  extras?: ExtraField[];
   /** SELECT·RETURNING 에 쓸 컬럼 목록 */
   columns: string;
   toApi: (row: Record<string, unknown>) => T;
+  /** 테이블별 추가 검증 (DB 를 조회할 수 있다). 오류는 ctx.push 로 알린다 */
+  check?: (ctx: SaveCheckContext) => Promise<void>;
+  /** 검증 뒤 FK 위반(23503)이 났을 때 문구 (다른 사용자가 먼저 바꾼 경우 등) */
+  fkMessage: string;
+  /** 검증 뒤 UNIQUE 위반(23505)이 났을 때 문구. 기본은 키 중복 문구 */
+  uniqueMessage?: string;
+}
+
+/** 상위 행 아래의 행만 다루는 저장 (상세코드: 코드 아래, 소메뉴: 대메뉴 아래) */
+export interface SaveScope {
+  col: string;
+  value: string;
+  parentTable: string;
+  parentCol: string;
+  notFoundMessage: string;
 }
 
 export const VALIDATION_FAILED_MESSAGE = "입력 오류가 있어 저장하지 않았습니다.";
 export const CD_NOT_FOUND_MESSAGE = "코드를 찾을 수 없습니다. 다시 조회하세요.";
-
-interface CleanRow {
-  key: string;
-  name: string;
-  sortOrd: number;
-  useYn: boolean;
-  rmk: string | null;
-}
 
 export class ValidationFailed extends Error {
   constructor(
@@ -86,46 +137,70 @@ function toCleanRow<T>(item: Record<string, unknown>, spec: CodeTableSpec<T>): C
     if (so !== null && typeof so !== "number") return null;
     sortOrd = so as number;
   }
+  const extra: Record<string, unknown> = {};
+  for (const ex of spec.extras ?? []) {
+    const v = ex.parse(item[ex.field]);
+    if (v === INVALID) return null;
+    extra[ex.field] = v;
+  }
   return {
     key: key.trim(),
     name: name.trim(),
     sortOrd,
     useYn,
-    rmk: typeof rmk === "string" && rmk.trim() !== "" ? rmk : null,
+    rmk: spec.hasRmk !== false && typeof rmk === "string" && rmk.trim() !== "" ? rmk : null,
+    extra,
   };
 }
 
 export async function saveCodeRows<T>(
   body: Record<string, unknown> | null,
   spec: CodeTableSpec<T>,
-  scope?: { col: "cd"; value: string },
+  me: SessionUser,
+  scope?: SaveScope,
 ): Promise<Response> {
   const sections = body ? readSections(body) : null;
   if (!sections) return errorJson(400, BAD_REQUEST_MESSAGE);
 
   const { keyLabel } = spec.labels;
+  const hasRmk = spec.hasRmk !== false;
+  const extras = spec.extras ?? [];
   const scopeParams = scope ? [scope.value] : [];
 
   try {
     const result = await withTransaction(async (client: PoolClient) => {
       if (scope) {
-        // 상세코드: 코드가 있어야 하고, 저장하는 동안 코드가 지워지지 않게 잠근다
-        const g = await client.query("SELECT 1 FROM cd_mst WHERE cd = $1 FOR SHARE", [scope.value]);
-        if (g.rowCount === 0) throw new ValidationFailed(404, CD_NOT_FOUND_MESSAGE, []);
+        // 상위 행이 있어야 하고, 저장하는 동안 상위 행이 지워지지 않게 잠근다
+        const g = await client.query(
+          `SELECT 1 FROM ${scope.parentTable} WHERE ${scope.parentCol} = $1 FOR SHARE`,
+          [scope.value],
+        );
+        if (g.rowCount === 0) throw new ValidationFailed(404, scope.notFoundMessage, []);
       }
 
-      const existing = new Set(
+      // 저장된 행. 저장하는 동안 다른 저장이 바꾸지 않도록 잠근다
+      const existing = new Map(
         (
-          await client.query<{ k: string }>(
-            `SELECT ${spec.keyCol} AS k FROM ${spec.table} WHERE true${scope ? ` AND ${scope.col} = $1` : ""}`,
+          await client.query(
+            `SELECT ${spec.columns} FROM ${spec.table} WHERE true${scope ? ` AND ${scope.col} = $1` : ""} FOR UPDATE`,
             scopeParams,
           )
-        ).rows.map((r) => r.k),
+        ).rows.map((r) => [String(r[spec.keyCol]), r as Record<string, unknown>]),
       );
 
       const errors: SaveRowError[] = [];
       const push = (section: SaveSection, index: number, key: string, message: string) =>
         errors.push({ section, index, key, message });
+      const checkCtx: SaveCheckContext = {
+        client,
+        me,
+        scopeValue: scope?.value,
+        existing,
+        deleted: [],
+        updated: [],
+        created: [],
+        push,
+      };
 
       // ---------- 삭제 대상 ----------
       const deletedKeys: string[] = [];
@@ -141,6 +216,7 @@ export async function saveCodeRows<T>(
         if (!existing.has(k))
           return push("deleted", i, k, `저장된 데이터에 없는 ${keyLabel}입니다. 다시 조회하세요.`);
         deletedKeys.push(k);
+        checkCtx.deleted.push({ index: i, key: k });
       });
 
       // 상세코드가 있는 코드 삭제 막기 (DB 제약 ON DELETE RESTRICT 와 함께)
@@ -175,6 +251,7 @@ export async function saveCodeRows<T>(
         if (deletedCount.has(row.key)) issues.push(`같은 ${keyLabel}를 한 번에 수정하고 삭제할 수 없습니다.`);
         issues.forEach((m) => push("updated", i, row.key, m));
         updatedRows.push(row);
+        checkCtx.updated.push({ index: i, row });
       });
 
       // ---------- 신규 대상 ----------
@@ -191,7 +268,11 @@ export async function saveCodeRows<T>(
           (createdCount.get(row.key) ?? 0) > 1 || (existing.has(row.key) && !deletedSet.has(row.key));
         codeFieldIssues(row, spec.labels, dup).forEach((m) => push("created", i, row.key, m));
         createdRows.push(row);
+        checkCtx.created.push({ index: i, row });
       });
+
+      // ---------- 테이블별 규칙 ----------
+      if (spec.check) await spec.check(checkCtx);
 
       if (errors.length > 0) throw new ValidationFailed(400, VALIDATION_FAILED_MESSAGE, errors);
 
@@ -205,12 +286,17 @@ export async function saveCodeRows<T>(
 
       const saved: T[] = [];
       for (const r of updatedRows) {
-        const sets = [`${spec.nameCol} = $2`, "use_yn = $3", "rmk = $4"];
-        const params: unknown[] = [r.key, r.name, r.useYn, r.rmk];
-        if (spec.labels.hasSortOrder) {
-          params.push(r.sortOrd);
-          sets.push(`sort_ord = $${params.length}`);
-        }
+        const params: unknown[] = [r.key];
+        const sets: string[] = [];
+        const set = (col: string, v: unknown) => {
+          params.push(v);
+          sets.push(`${col} = $${params.length}`);
+        };
+        set(spec.nameCol, r.name);
+        set("use_yn", r.useYn);
+        if (hasRmk) set("rmk", r.rmk);
+        if (spec.labels.hasSortOrder) set("sort_ord", r.sortOrd);
+        for (const ex of extras) set(ex.col, r.extra[ex.field]);
         let where = `${spec.keyCol} = $1`;
         if (scope) {
           params.push(scope.value);
@@ -224,11 +310,19 @@ export async function saveCodeRows<T>(
       }
 
       for (const r of createdRows) {
-        const cols = [spec.keyCol, spec.nameCol, "use_yn", "rmk"];
-        const vals: unknown[] = [r.key, r.name, r.useYn, r.rmk];
+        const cols = [spec.keyCol, spec.nameCol, "use_yn"];
+        const vals: unknown[] = [r.key, r.name, r.useYn];
+        if (hasRmk) {
+          cols.push("rmk");
+          vals.push(r.rmk);
+        }
         if (spec.labels.hasSortOrder) {
           cols.push("sort_ord");
           vals.push(r.sortOrd);
+        }
+        for (const ex of extras) {
+          cols.push(ex.col);
+          vals.push(r.extra[ex.field]);
         }
         if (scope) {
           cols.push(scope.col);
@@ -258,17 +352,27 @@ export async function saveCodeRows<T>(
     // 검증 뒤에 다른 사용자가 먼저 바꾼 경우 등. 트랜잭션은 이미 되돌렸다
     const code = pgErrorCode(e);
     if (code === "23505")
-      return errorJson(409, `${keyLabel}가 중복되어 저장하지 않았습니다. 다시 조회한 뒤 저장하세요.`);
-    if (code === "23503") return errorJson(409, spec.table === "cd_mst" ? CD_HAS_DTL : CD_NOT_FOUND_MESSAGE);
+      return errorJson(
+        409,
+        spec.uniqueMessage ?? `${keyLabel}가 중복되어 저장하지 않았습니다. 다시 조회한 뒤 저장하세요.`,
+      );
+    if (code === "23503") return errorJson(409, spec.fkMessage);
     throw e;
   }
 }
 
-// ---------- 테이블별 설정 ----------
+// ---------- 값 정리 도우미 ----------
 
 export function iso(v: unknown): string {
   return v instanceof Date ? v.toISOString() : String(v ?? "");
 }
+
+/** 문자열 값 (앞뒤 공백 제거). 문자열이 아니면 INVALID */
+export function parseText(v: unknown): unknown {
+  return typeof v === "string" ? v.trim() : INVALID;
+}
+
+// ---------- 테이블별 설정: 코드 관리 (SCR-005) ----------
 
 export const cdMstSpec: CodeTableSpec<import("../types").CdMst> = {
   table: "cd_mst",
@@ -287,6 +391,7 @@ export const cdMstSpec: CodeTableSpec<import("../types").CdMst> = {
     regDt: iso(r.reg_dt),
     updDt: iso(r.upd_dt),
   }),
+  fkMessage: CD_HAS_DTL,
 };
 
 export const cdDtlSpec: CodeTableSpec<import("../types").CdDtl> = {
@@ -307,4 +412,10 @@ export const cdDtlSpec: CodeTableSpec<import("../types").CdDtl> = {
     regDt: iso(r.reg_dt),
     updDt: iso(r.upd_dt),
   }),
+  fkMessage: CD_NOT_FOUND_MESSAGE,
 };
+
+/** 상세코드 저장 범위: 코드 아래 */
+export function cdScope(cd: string): SaveScope {
+  return { col: "cd", value: cd, parentTable: "cd_mst", parentCol: "cd", notFoundMessage: CD_NOT_FOUND_MESSAGE };
+}
