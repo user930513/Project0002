@@ -24,4 +24,5 @@
 |---|---|---|
 | DB 셋업 | `04_development/db/setup.sh` | 클라우드 세션 VM의 PostgreSQL에 DB·테이블·샘플 데이터·개발용 관리자 생성 |
 | DB 초기화 | `04_development/db/reset.sh` | 개발용 DB 데이터를 처음 상태로 되돌림 |
-| 모바일 미리보기 | `04_development/preview/build.sh` | 승인된 목업을 Claude 앱(모바일)에서 볼 수 있는 한 장짜리 HTML로 빌드 |
+| 목업 | `04_development/mockup` | 가짜 데이터로 동작하는 목업 (새 화면은 여기서 먼저 만들어 승인받음) |
+| 모바일 미리보기 | `04_development/preview/build.sh` | 목업을 Claude 앱(모바일)에서 볼 수 있는 한 장짜리 HTML로 빌드 |
