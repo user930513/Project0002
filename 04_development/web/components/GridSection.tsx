@@ -4,7 +4,8 @@ import type { GridMessage } from "@/lib/editableGrid";
 interface Props {
   title?: string;
   hint?: string;
-  onAdd: () => void;
+  /** 없으면 [행 추가] 버튼을 표시하지 않는다 (SCR-004 사용자 관리) */
+  onAdd?: () => void;
   onDelete: () => void;
   onSave: () => void;
   addDisabled?: boolean;
@@ -13,7 +14,7 @@ interface Props {
   children: React.ReactNode;
 }
 
-/** grid 1개 + [행 추가] [행 삭제] [저장] 버튼 + 메시지 영역 */
+/** grid 1개 + [행 추가](선택) [행 삭제] [저장] 버튼 + 메시지 영역 */
 export default function GridSection({
   title,
   hint,
@@ -31,9 +32,11 @@ export default function GridSection({
         {title ? <h2 className={styles.sectionTitle}>{title}</h2> : <span />}
         <div className={styles.buttons}>
           {hint && <span className={styles.hint}>{hint}</span>}
-          <button type="button" className={styles.button} onClick={onAdd} disabled={addDisabled}>
-            행 추가
-          </button>
+          {onAdd && (
+            <button type="button" className={styles.button} onClick={onAdd} disabled={addDisabled}>
+              행 추가
+            </button>
+          )}
           <button type="button" className={styles.button} onClick={onDelete}>
             행 삭제
           </button>

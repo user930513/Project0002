@@ -4,8 +4,8 @@ import { BAD_REQUEST_MESSAGE, errorJson, readJsonObject, withErrors } from "@/li
 import { hashPassword } from "@/lib/server/password";
 import { PASSWORD_MIN_LENGTH, isBlank, isEmail } from "@/lib/validation";
 
-const EMAIL_MAX_LENGTH = 255; // users.email varchar(255)
-const NAME_MAX_LENGTH = 100; // users.name varchar(100)
+const EMAIL_MAX_LENGTH = 255; // user_mst.email varchar(255)
+const NAME_MAX_LENGTH = 100; // user_mst.user_nm varchar(100)
 
 /** POST /api/auth/signup 회원가입. 권한은 USER (tech-design.md 3장, SCR-002) */
 export const POST = withErrors(async (request: NextRequest) => {
@@ -37,7 +37,7 @@ export const POST = withErrors(async (request: NextRequest) => {
 
   const passwordHash = await hashPassword(password);
   const { rowCount } = await getPool().query(
-    `INSERT INTO users (email, password_hash, name, role) VALUES ($1, $2, $3, 'USER')
+    `INSERT INTO user_mst (email, pwd_hash, user_nm, role_cd) VALUES ($1, $2, $3, 'USER')
      ON CONFLICT (email) DO NOTHING`,
     [email.trim().toLowerCase(), passwordHash, name.trim()],
   );

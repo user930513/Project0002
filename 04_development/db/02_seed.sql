@@ -1,28 +1,16 @@
--- 샘플 데이터 (승인된 목업의 가짜 데이터와 같은 내용)
--- users(개발용 관리자)는 setup.sh 가 비밀번호 해시를 만들어 넣는다.
+-- 샘플 데이터 (D-020: 예전 코드그룹 4건 → cd_mst, 예전 상세코드 18건 → cd_dtl)
+-- 정렬순서와 순서는 승인된 2차 목업(04_development/mockup/lib/mockData.ts)과 같다.
+-- user_mst(개발용 관리자)는 setup.sh 가 비밀번호 해시를 만들어 넣는다.
 -- 이미 있는 행은 건너뛴다.
 
-INSERT INTO common_code (code, code_name, sort_order, use_yn, remark, created_at, updated_at) VALUES
-  ('DEPT_HR',    '인사팀',     1,  true,  NULL, '2026-11-20T09:00:00+09:00', '2026-11-20T09:00:00+09:00'),
-  ('DEPT_FIN',   '재무팀',     2,  true,  NULL, '2026-11-20T09:00:00+09:00', '2026-11-20T09:00:00+09:00'),
-  ('DEPT_DEV',   '개발팀',     3,  true,  NULL, '2026-11-20T09:00:00+09:00', '2026-11-25T14:30:00+09:00'),
-  ('DEPT_SALES', '영업팀',     4,  true,  NULL, '2026-11-20T09:00:00+09:00', '2026-11-20T09:00:00+09:00'),
-  ('DEPT_MKT',   '마케팅팀',   5,  true,  NULL, '2026-11-20T09:00:00+09:00', '2026-11-20T09:00:00+09:00'),
-  ('DEPT_CS',    '고객지원팀', 6,  true,  NULL, '2026-11-20T09:00:00+09:00', '2026-11-25T14:30:00+09:00'),
-  ('DEPT_PLAN',  '기획팀',     7,  true,  NULL, '2026-11-20T09:00:00+09:00', '2026-11-20T09:00:00+09:00'),
-  ('DEPT_LEGAL', '법무팀',     8,  true,  NULL, '2026-11-20T09:00:00+09:00', '2026-11-20T09:00:00+09:00'),
-  ('DEPT_QA',    '품질관리팀', 9,  true,  NULL, '2026-11-20T09:00:00+09:00', '2026-11-20T09:00:00+09:00'),
-  ('DEPT_OPS',   '운영팀',     10, false, '2026년 조직 개편으로 미사용', '2026-11-20T09:00:00+09:00', '2026-11-25T14:30:00+09:00')
+INSERT INTO cd_mst (cd, cd_nm, sort_ord, use_yn, rmk) VALUES
+  ('USER_STATUS',  '사용자 상태', 1, true, NULL),
+  ('ORDER_STATUS', '주문 상태',   2, true, NULL),
+  ('PAY_METHOD',   '결제 수단',   3, true, NULL),
+  ('REGION',       '지역',        4, true, '광역 단위')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO code_group (group_code, group_name, use_yn, remark) VALUES
-  ('USER_STATUS',  '사용자 상태', true, NULL),
-  ('ORDER_STATUS', '주문 상태',   true, NULL),
-  ('PAY_METHOD',   '결제 수단',   true, NULL),
-  ('REGION',       '지역',        true, '광역 단위')
-ON CONFLICT DO NOTHING;
-
-INSERT INTO code_detail (group_code, code, code_name, sort_order, use_yn, remark) VALUES
+INSERT INTO cd_dtl (cd, dtl_cd, dtl_cd_nm, sort_ord, use_yn, rmk) VALUES
   ('USER_STATUS',  'ACTIVE',    '활성',     1, true,  NULL),
   ('USER_STATUS',  'LOCKED',    '잠김',     2, true,  NULL),
   ('USER_STATUS',  'WITHDRAWN', '탈퇴',     3, true,  NULL),

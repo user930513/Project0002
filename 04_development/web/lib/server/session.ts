@@ -10,13 +10,17 @@ import { requireEnv } from "./env";
 export const SESSION_COOKIE = "bt_session";
 export const SESSION_MAX_AGE_SEC = 8 * 60 * 60;
 
-export type Role = "ADMIN" | "USER";
+export type RoleCd = "ADMIN" | "USER";
 
+/**
+ * 쿠키에 담는 로그인 사용자 (user_mst 의 user_id, email, user_nm, role_cd).
+ * role_cd 는 화면 표시용이다. 관리자 전용 API 는 쿠키의 권한을 믿지 않고 매번 DB 에서 확인한다(http.ts withAdmin).
+ */
 export interface SessionUser {
-  id: number;
+  userId: number;
   email: string;
-  name: string;
-  role: Role;
+  userNm: string;
+  roleCd: RoleCd;
 }
 
 interface SessionPayload extends SessionUser {
@@ -46,9 +50,9 @@ export function readSessionValue(value: string | undefined | null): SessionUser 
   try {
     const p = JSON.parse(Buffer.from(data, "base64url").toString("utf8")) as Partial<SessionPayload>;
     if (typeof p.exp !== "number" || p.exp <= Math.floor(Date.now() / 1000)) return null;
-    if (typeof p.id !== "number" || typeof p.email !== "string" || typeof p.name !== "string") return null;
-    if (p.role !== "ADMIN" && p.role !== "USER") return null;
-    return { id: p.id, email: p.email, name: p.name, role: p.role };
+    if (typeof p.userId !== "number" || typeof p.email !== "string" || typeof p.userNm !== "string") return null;
+    if (p.roleCd !== "ADMIN" && p.roleCd !== "USER") return null;
+    return { userId: p.userId, email: p.email, userNm: p.userNm, roleCd: p.roleCd };
   } catch {
     return null;
   }

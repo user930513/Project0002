@@ -8,7 +8,7 @@ import GridSection from "@/components/GridSection";
 import PageTitle from "@/components/PageTitle";
 import styles from "@/components/GridPage.module.css";
 import { apiRequest } from "@/lib/api";
-import { GROUP_HAS_DETAILS } from "@/lib/codeRules";
+import { CD_HAS_DTL } from "@/lib/codeRules";
 import {
   type EditRow,
   type GridMessage,
@@ -32,130 +32,129 @@ import {
   usageColumn,
   validateCodeRows,
 } from "@/lib/editableGrid";
-import type { CodeDetail, CodeGroup, CodeGroupWithCount, SaveResult } from "@/lib/types";
+import type { CdDtl, CdMst, CdMstWithCount, SaveResult } from "@/lib/types";
 
-type GroupRow = EditRow<CodeGroup>;
-type DetailRow = EditRow<CodeDetail>;
+type MstRow = EditRow<CdMst>;
+type DtlRow = EditRow<CdDtl>;
 
 const UNSAVED_MOVE_CONFIRM = "저장하지 않은 변경 사항이 있습니다. 이동할까요?";
 const UNSAVED_SEARCH_CONFIRM = "저장하지 않은 변경 사항이 있습니다. 다시 조회할까요?";
 
-function emptyGroup(): CodeGroup {
-  return { groupCode: "", groupName: "", useYn: true, remark: "", createdAt: "", updatedAt: "" };
+function emptyMst(): CdMst {
+  return { cd: "", cdNm: "", sortOrd: 0, useYn: true, rmk: "", regDt: "", updDt: "" };
 }
 
-function emptyDetail(): CodeDetail {
+function emptyDtl(): CdDtl {
   return {
-    groupCode: "",
-    code: "",
-    codeName: "",
-    sortOrder: 0,
+    cd: "",
+    dtlCd: "",
+    dtlCdNm: "",
+    sortOrd: 0,
     useYn: true,
-    remark: "",
-    createdAt: "",
-    updatedAt: "",
+    rmk: "",
+    regDt: "",
+    updDt: "",
   };
 }
 
-/** GET /api/code-groups: 그룹 목록과 그룹별 저장된 상세코드 수 */
-async function fetchGroups(keyword: string): Promise<{ groups: CodeGroup[]; counts: Map<string, number> }> {
-  const res = await apiRequest<{ items: CodeGroupWithCount[] }>(
-    `/api/code-groups?${new URLSearchParams({ keyword })}`,
-  );
+/** GET /api/codes: 코드 목록과 코드별 저장된 상세코드 수 */
+async function fetchMst(keyword: string): Promise<{ mst: CdMst[]; counts: Map<string, number> }> {
+  const res = await apiRequest<{ items: CdMstWithCount[] }>(`/api/codes?${new URLSearchParams({ keyword })}`);
   const counts = new Map<string, number>();
-  const groups = res.items.map(({ detailCount, ...g }) => {
-    counts.set(g.groupCode, detailCount);
-    return g;
+  const mst = res.items.map(({ dtlCount, ...m }) => {
+    counts.set(m.cd, dtlCount);
+    return m;
   });
-  return { groups, counts };
+  return { mst, counts };
 }
 
-function detailsUrl(groupCode: string): string {
-  return `/api/code-groups/${encodeURIComponent(groupCode)}/details`;
+function detailsUrl(cd: string): string {
+  return `/api/codes/${encodeURIComponent(cd)}/details`;
 }
 
 const defaultColDef: ColDef = { resizable: true, sortable: true, suppressMovable: true };
 const rowSelection = { mode: "singleRow", checkboxes: false, enableClickSelection: true } as const;
 
-/** SCR-005 코드그룹 관리 (2-grid, 마스터-디테일) */
-export default function CodeGroupsPage() {
-  const masterRef = useRef<AgGridReact<GroupRow>>(null);
-  const detailRef = useRef<AgGridReact<DetailRow>>(null);
+/** SCR-005 코드 관리 (2-grid, 마스터-디테일: cd_mst - cd_dtl) */
+export default function CodesPage() {
+  const masterRef = useRef<AgGridReact<MstRow>>(null);
+  const detailRef = useRef<AgGridReact<DtlRow>>(null);
 
   const [keyword, setKeyword] = useState("");
   const [masterMessage, setMasterMessage] = useState<GridMessage | null>(null);
   const [detailMessage, setDetailMessage] = useState<GridMessage | null>(null);
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
 
-  /** 그룹별 저장된 상세코드 수. 상세코드가 있는 그룹 삭제를 막는 데 쓴다 (서버도 다시 검사) */
-  const [detailCounts, setDetailCounts] = useState<Map<string, number>>(new Map());
+  /** 코드별 저장된 상세코드 수. 상세코드가 있는 코드 삭제를 막는 데 쓴다 (서버도 다시 검사) */
+  const [dtlCounts, setDtlCounts] = useState<Map<string, number>>(new Map());
   const masterSavingRef = useRef(false);
   const detailSavingRef = useRef(false);
-  /** 상세코드 조회 순번. 늦게 도착한 이전 그룹의 응답은 버린다 */
+  /** 상세코드 조회 순번. 늦게 도착한 이전 코드의 응답은 버린다 */
   const detailLoadSeq = useRef(0);
 
-  const master = useEditableRows<CodeGroup>(emptyGroup);
-  const detail = useEditableRows<CodeDetail>(emptyDetail);
+  const master = useEditableRows<CdMst>(emptyMst);
+  const detail = useEditableRows<CdDtl>(emptyDtl);
   useUnsavedChangesGuard(master.hasChanges || detail.hasChanges);
   const loadMaster = master.load;
 
-  // 처음 들어오면 전체 그룹을 조회한다. 다른 화면에 다녀오면(Next.js Activity 로 화면 상태가 남음)
-  // 목업처럼 보던 내용을 그대로 두고 다시 조회하지 않는다. 최신 내용은 [조회]로 본다.
+  // 화면에 들어올 때마다 전체 코드를 DB 에서 조회한다 (D-021: 다른 화면에 다녀오면 화면이 새로 그려진다).
+  // ref 는 개발 모드(StrictMode)에서 effect 가 두 번 실행되어 두 번 조회하는 것을 막는다.
   const initialLoadRef = useRef(false);
   useEffect(() => {
     if (initialLoadRef.current) return;
     initialLoadRef.current = true;
-    fetchGroups("")
-      .then(({ groups, counts }) => {
-        loadMaster(groups);
-        setDetailCounts(counts);
+    fetchMst("")
+      .then(({ mst, counts }) => {
+        loadMaster(mst);
+        setDtlCounts(counts);
       })
       .catch((e) => setMasterMessage(loadErrorToMessage(e)));
   }, [loadMaster]);
 
-  const selectedGroup = master.rows.find((r) => r._rowId === selectedRowId) ?? null;
-  const detailAddBlockedReason = !selectedGroup
-    ? "코드그룹을 먼저 선택하세요."
-    : selectedGroup._status === "신규"
-      ? "선택한 코드그룹을 먼저 저장하세요."
+  const selectedMst = master.rows.find((r) => r._rowId === selectedRowId) ?? null;
+  const detailAddBlockedReason = !selectedMst
+    ? "코드를 먼저 선택하세요."
+    : selectedMst._status === "신규"
+      ? "선택한 코드를 먼저 저장하세요."
       : null;
 
   // ---------- 컬럼 ----------
-  const masterColumns = useMemo<ColDef<GroupRow>[]>(
+  const masterColumns = useMemo<ColDef<MstRow>[]>(
     () => [
-      statusColumn<CodeGroup>(),
-      textColumn<CodeGroup>("그룹코드", "groupCode", 50, {
+      statusColumn<CdMst>(),
+      textColumn<CdMst>("코드", "cd", 50, {
         width: 180,
-        editable: editableFor<CodeGroup>("groupCode"),
+        editable: editableFor<CdMst>("cd"),
       }),
-      textColumn<CodeGroup>("그룹명", "groupName", 100, { flex: 1, minWidth: 180 }),
-      usageColumn<CodeGroup>(),
-      textColumn<CodeGroup>("비고", "remark", 500, { flex: 1.5, minWidth: 200 }),
+      textColumn<CdMst>("코드명", "cdNm", 100, { flex: 1, minWidth: 180 }),
+      sortOrderColumn<CdMst>(),
+      usageColumn<CdMst>(),
+      textColumn<CdMst>("비고", "rmk", 500, { flex: 1.5, minWidth: 200 }),
     ],
     [],
   );
 
-  const detailColumns = useMemo<ColDef<DetailRow>[]>(
+  const detailColumns = useMemo<ColDef<DtlRow>[]>(
     () => [
-      statusColumn<CodeDetail>(),
-      textColumn<CodeDetail>("코드", "code", 50, {
-        width: 160,
-        editable: editableFor<CodeDetail>("code"),
+      statusColumn<CdDtl>(),
+      textColumn<CdDtl>("상세코드", "dtlCd", 50, {
+        width: 180,
+        editable: editableFor<CdDtl>("dtlCd"),
       }),
-      textColumn<CodeDetail>("코드명", "codeName", 100, { flex: 1, minWidth: 160 }),
-      sortOrderColumn<CodeDetail>(),
-      usageColumn<CodeDetail>(),
-      textColumn<CodeDetail>("비고", "remark", 500, { flex: 1.5, minWidth: 200 }),
+      textColumn<CdDtl>("상세코드명", "dtlCdNm", 100, { flex: 1, minWidth: 180 }),
+      sortOrderColumn<CdDtl>(),
+      usageColumn<CdDtl>(),
+      textColumn<CdDtl>("비고", "rmk", 500, { flex: 1.5, minWidth: 200 }),
     ],
     [],
   );
 
   const masterRowClassRules = useMemo(
-    () => errorRowClassRules<CodeGroup>(master.errorRowIds),
+    () => errorRowClassRules<CdMst>(master.errorRowIds),
     [master.errorRowIds],
   );
   const detailRowClassRules = useMemo(
-    () => errorRowClassRules<CodeDetail>(detail.errorRowIds),
+    () => errorRowClassRules<CdDtl>(detail.errorRowIds),
     [detail.errorRowIds],
   );
   useEffect(() => {
@@ -166,13 +165,13 @@ export default function CodeGroupsPage() {
   }, [detailRowClassRules]);
 
   const loadDetailsFor = useCallback(
-    async (group: GroupRow | null) => {
+    async (m: MstRow | null) => {
       const seq = ++detailLoadSeq.current;
       detail.load([]);
       setDetailMessage(null);
-      if (!group || group._status === "신규") return;
+      if (!m || m._status === "신규") return;
       try {
-        const res = await apiRequest<{ items: CodeDetail[] }>(detailsUrl(group.groupCode));
+        const res = await apiRequest<{ items: CdDtl[] }>(detailsUrl(m.cd));
         if (seq === detailLoadSeq.current) detail.load(res.items);
       } catch (e) {
         if (seq === detailLoadSeq.current) setDetailMessage(loadErrorToMessage(e));
@@ -181,9 +180,9 @@ export default function CodeGroupsPage() {
     [detail],
   );
 
-  // ---------- 마스터 선택 ----------
+  // ---------- 위 grid 선택 ----------
   const handleMasterSelectionChanged = useCallback(
-    (e: SelectionChangedEvent<GroupRow>) => {
+    (e: SelectionChangedEvent<MstRow>) => {
       // 아래의 "선택 되돌리기"로 생긴 이벤트는 무시
       if (e.source === "api") return;
       const selected = e.api.getSelectedRows()[0] ?? null;
@@ -204,17 +203,14 @@ export default function CodeGroupsPage() {
 
   // ---------- 조회 ----------
   const handleSearch = useCallback(async () => {
-    if (
-      (master.hasChanges || detail.hasChanges) &&
-      !window.confirm(UNSAVED_SEARCH_CONFIRM)
-    ) {
+    if ((master.hasChanges || detail.hasChanges) && !window.confirm(UNSAVED_SEARCH_CONFIRM)) {
       return;
     }
     try {
-      const { groups, counts } = await fetchGroups(keyword);
+      const { mst, counts } = await fetchMst(keyword);
       detailLoadSeq.current += 1; // 조회 전에 요청한 상세코드 응답은 버린다
-      master.load(groups);
-      setDetailCounts(counts);
+      master.load(mst);
+      setDtlCounts(counts);
       detail.load([]);
       setSelectedRowId(null);
       setMasterMessage(null);
@@ -224,7 +220,7 @@ export default function CodeGroupsPage() {
     }
   }, [master, detail, keyword]);
 
-  // ---------- 마스터 행 추가·삭제·저장 ----------
+  // ---------- 위 grid 행 추가·삭제·저장 ----------
   const handleMasterAdd = useCallback(() => {
     master.addRow();
     setMasterMessage(null);
@@ -238,8 +234,8 @@ export default function CodeGroupsPage() {
       setMasterMessage({ type: "error", text: "삭제할 행을 선택하세요." });
       return;
     }
-    if (selected._status !== "신규" && (detailCounts.get(selected.groupCode) ?? 0) > 0) {
-      setMasterMessage({ type: "error", text: GROUP_HAS_DETAILS });
+    if (selected._status !== "신규" && (dtlCounts.get(selected.cd) ?? 0) > 0) {
+      setMasterMessage({ type: "error", text: CD_HAS_DTL });
       return;
     }
     master.markDeleted(selected._rowId);
@@ -249,7 +245,7 @@ export default function CodeGroupsPage() {
     }
     setMasterMessage(null);
     master.setErrorRowIds(new Set());
-  }, [master, detail, detailCounts, selectedRowId]);
+  }, [master, detail, dtlCounts, selectedRowId]);
 
   const handleMasterSave = useCallback(async () => {
     const api = masterRef.current?.api;
@@ -259,18 +255,18 @@ export default function CodeGroupsPage() {
       setMasterMessage({ type: "info", text: "저장할 변경 사항이 없습니다." });
       return;
     }
-    // 검색 조건 때문에 grid 에 보이지 않는 그룹코드와의 중복은 서버가 검사한다
+    // 검색 조건 때문에 grid 에 보이지 않는 코드와의 중복은 서버가 검사한다
     const issues: ValidationIssue[] = validateCodeRows(rows, {
-      keyField: "groupCode",
-      keyLabel: "그룹코드",
-      nameField: "groupName",
-      nameLabel: "그룹명",
-      hasSortOrder: false,
+      keyField: "cd",
+      keyLabel: "코드",
+      nameField: "cdNm",
+      nameLabel: "코드명",
+      hasSortOrder: true,
       existingKeys: new Set(),
     });
     for (const r of rows) {
-      if (r._status === "삭제" && (detailCounts.get(r.groupCode) ?? 0) > 0) {
-        issues.push({ rowId: r._rowId, message: GROUP_HAS_DETAILS });
+      if (r._status === "삭제" && (dtlCounts.get(r.cd) ?? 0) > 0) {
+        issues.push({ rowId: r._rowId, message: CD_HAS_DTL });
       }
     }
     if (issues.length > 0) {
@@ -278,30 +274,31 @@ export default function CodeGroupsPage() {
       setMasterMessage({
         type: "error",
         text: VALIDATION_ERROR_TEXT,
-        details: describeIssues(api, rows, issues, "groupCode", "그룹코드"),
+        details: describeIssues(api, rows, issues, "cd", "코드"),
       });
       return;
     }
 
-    const plan = buildSavePlan(rows, "groupCode", (r) => ({
-      groupCode: trimText(r.groupCode),
-      groupName: trimText(r.groupName),
+    const plan = buildSavePlan(rows, "cd", (r) => ({
+      cd: trimText(r.cd),
+      cdNm: trimText(r.cdNm),
+      sortOrd: r.sortOrd,
       useYn: r.useYn,
-      remark: r.remark ?? "",
+      rmk: r.rmk ?? "",
     }));
     const selectedDeleted = rows.some((r) => r._status === "삭제" && r._rowId === selectedRowId);
     masterSavingRef.current = true;
     try {
-      const res = await apiRequest<SaveResult<CodeGroup>>("/api/code-groups/save", {
+      const res = await apiRequest<SaveResult<CdMst>>("/api/codes/save", {
         method: "POST",
         body: plan.payload,
       });
-      master.setRows(applySaved(rows, res.saved, "groupCode"));
+      master.setRows(applySaved(rows, res.saved, "cd"));
       master.setErrorRowIds(new Set());
-      setDetailCounts((prev) => {
+      setDtlCounts((prev) => {
         const next = new Map(prev);
-        for (const d of plan.payload.deleted) if (d.groupCode) next.delete(d.groupCode);
-        for (const c of plan.payload.created) next.set(c.groupCode, 0);
+        for (const d of plan.payload.deleted) if (d.cd) next.delete(d.cd);
+        for (const c of plan.payload.created) next.set(c.cd, 0);
         return next;
       });
       if (selectedDeleted) {
@@ -316,7 +313,7 @@ export default function CodeGroupsPage() {
         text: `저장했습니다. (신규 ${created}건, 수정 ${updated}건, 삭제 ${deleted}건)`,
       });
     } catch (e) {
-      const err = saveErrorToMessage(e, plan, api, rows, "groupCode", "그룹코드");
+      const err = saveErrorToMessage(e, plan, api, rows, "cd", "코드");
       if (err) {
         master.setErrorRowIds(new Set(err.issues.map((i) => i.rowId)));
         setMasterMessage(err.message);
@@ -324,9 +321,9 @@ export default function CodeGroupsPage() {
     } finally {
       masterSavingRef.current = false;
     }
-  }, [master, detail, detailCounts, selectedRowId]);
+  }, [master, detail, dtlCounts, selectedRowId]);
 
-  // ---------- 디테일 행 추가·삭제·저장 ----------
+  // ---------- 아래 grid 행 추가·삭제·저장 ----------
   const handleDetailAdd = useCallback(() => {
     if (detailAddBlockedReason) {
       setDetailMessage({ type: "error", text: detailAddBlockedReason });
@@ -357,17 +354,17 @@ export default function CodeGroupsPage() {
       setDetailMessage({ type: "info", text: "저장할 변경 사항이 없습니다." });
       return;
     }
-    if (!selectedGroup || selectedGroup._status === "신규") {
-      setDetailMessage({ type: "error", text: "저장된 코드그룹을 선택하세요." });
+    if (!selectedMst || selectedMst._status === "신규") {
+      setDetailMessage({ type: "error", text: "저장된 코드를 선택하세요." });
       return;
     }
-    const groupCode = selectedGroup.groupCode;
-    // 상세코드 grid 는 그룹의 상세코드를 모두 보여주므로 grid 안에서 중복을 검사한다 (서버도 다시 검사)
+    const cd = selectedMst.cd;
+    // 아래 grid 는 고른 코드의 상세코드를 모두 보여주므로 grid 안에서 중복을 검사한다 (서버도 다시 검사)
     const issues = validateCodeRows(rows, {
-      keyField: "code",
-      keyLabel: "코드",
-      nameField: "codeName",
-      nameLabel: "코드명",
+      keyField: "dtlCd",
+      keyLabel: "상세코드",
+      nameField: "dtlCdNm",
+      nameLabel: "상세코드명",
       hasSortOrder: true,
       existingKeys: new Set(),
     });
@@ -376,35 +373,35 @@ export default function CodeGroupsPage() {
       setDetailMessage({
         type: "error",
         text: VALIDATION_ERROR_TEXT,
-        details: describeIssues(api, rows, issues, "code", "코드"),
+        details: describeIssues(api, rows, issues, "dtlCd", "상세코드"),
       });
       return;
     }
 
-    const plan = buildSavePlan(rows, "code", (r) => ({
-      code: trimText(r.code),
-      codeName: trimText(r.codeName),
-      sortOrder: r.sortOrder,
+    const plan = buildSavePlan(rows, "dtlCd", (r) => ({
+      dtlCd: trimText(r.dtlCd),
+      dtlCdNm: trimText(r.dtlCdNm),
+      sortOrd: r.sortOrd,
       useYn: r.useYn,
-      remark: r.remark ?? "",
+      rmk: r.rmk ?? "",
     }));
     detailSavingRef.current = true;
     try {
-      const res = await apiRequest<SaveResult<CodeDetail>>(`${detailsUrl(groupCode)}/save`, {
+      const res = await apiRequest<SaveResult<CdDtl>>(`${detailsUrl(cd)}/save`, {
         method: "POST",
         body: plan.payload,
       });
-      const nextRows = applySaved(rows, res.saved, "code");
+      const nextRows = applySaved(rows, res.saved, "dtlCd");
       detail.setRows(nextRows);
       detail.setErrorRowIds(new Set());
-      setDetailCounts((prev) => new Map(prev).set(groupCode, nextRows.length));
+      setDtlCounts((prev) => new Map(prev).set(cd, nextRows.length));
       const { created, updated, deleted } = res.counts;
       setDetailMessage({
         type: "info",
         text: `저장했습니다. (신규 ${created}건, 수정 ${updated}건, 삭제 ${deleted}건)`,
       });
     } catch (e) {
-      const err = saveErrorToMessage(e, plan, api, rows, "code", "코드");
+      const err = saveErrorToMessage(e, plan, api, rows, "dtlCd", "상세코드");
       if (err) {
         detail.setErrorRowIds(new Set(err.issues.map((i) => i.rowId)));
         setDetailMessage(err.message);
@@ -412,11 +409,11 @@ export default function CodeGroupsPage() {
     } finally {
       detailSavingRef.current = false;
     }
-  }, [detail, selectedGroup]);
+  }, [detail, selectedMst]);
 
   return (
     <>
-      <PageTitle>코드그룹 관리</PageTitle>
+      <PageTitle>코드 관리</PageTitle>
       <form
         className={styles.searchBar}
         onSubmit={(e) => {
@@ -425,7 +422,7 @@ export default function CodeGroupsPage() {
         }}
       >
         <label className={styles.searchLabel} htmlFor="keyword">
-          그룹코드/그룹명
+          코드/코드명
         </label>
         <input
           id="keyword"
@@ -440,14 +437,14 @@ export default function CodeGroupsPage() {
       </form>
 
       <GridSection
-        title="코드그룹"
+        title="코드"
         onAdd={handleMasterAdd}
         onDelete={handleMasterDelete}
         onSave={handleMasterSave}
         message={masterMessage}
         gridClassName={styles.gridMaster}
       >
-        <AgGridReact<GroupRow>
+        <AgGridReact<MstRow>
           ref={masterRef}
           theme={gridTheme}
           localeText={gridLocaleText}
@@ -465,7 +462,7 @@ export default function CodeGroupsPage() {
       </GridSection>
 
       <GridSection
-        title={`상세코드 : ${selectedGroup ? selectedGroup.groupName || "(그룹명 없음)" : "선택한 그룹 없음"}`}
+        title={`상세코드 : ${selectedMst ? selectedMst.cdNm || "(코드명 없음)" : "선택한 코드 없음"}`}
         hint={detailAddBlockedReason ?? undefined}
         addDisabled={!!detailAddBlockedReason}
         onAdd={handleDetailAdd}
@@ -474,7 +471,7 @@ export default function CodeGroupsPage() {
         message={detailMessage}
         gridClassName={styles.gridDetail}
       >
-        <AgGridReact<DetailRow>
+        <AgGridReact<DtlRow>
           ref={detailRef}
           theme={gridTheme}
           localeText={gridLocaleText}

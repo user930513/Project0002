@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getPool } from "@/lib/server/db";
 import { BAD_REQUEST_MESSAGE, errorJson, readJsonObject, withErrors } from "@/lib/server/http";
 import { getDummyHash, verifyPassword } from "@/lib/server/password";
-import { SESSION_COOKIE, createSessionValue, sessionCookieOptions, type Role } from "@/lib/server/session";
+import { SESSION_COOKIE, createSessionValue, sessionCookieOptions, type RoleCd } from "@/lib/server/session";
 import { isBlank, isEmail } from "@/lib/validation";
 
 /** 이메일이 없는지 비밀번호가 틀렸는지 구분하지 않는다 (tech-design.md 3장, SCR-001) */
@@ -22,21 +22,26 @@ export const POST = withErrors(async (request: NextRequest) => {
   if (errors.length > 0) return errorJson(400, "입력값을 확인하세요.", errors);
 
   const { rows } = await getPool().query<{
-    id: string;
+    user_id: string;
     email: string;
-    name: string;
-    role: Role;
-    password_hash: string;
-  }>("SELECT id, email, name, role, password_hash FROM users WHERE email = $1", [
+    user_nm: string;
+    role_cd: RoleCd;
+    pwd_hash: string;
+  }>("SELECT user_id, email, user_nm, role_cd, pwd_hash FROM user_mst WHERE email = $1", [
     email.trim().toLowerCase(),
   ]);
   const user = rows[0];
   // 사용자가 없어도 해시 비교를 한 번 해서 응답 시간 차이를 줄인다
-  const ok = await verifyPassword(password, user ? user.password_hash : await getDummyHash());
+  const ok = await verifyPassword(password, user ? user.pwd_hash : await getDummyHash());
   if (!user || !ok) return errorJson(401, LOGIN_FAILED);
 
-  const sessionUser = { id: Number(user.id), email: user.email, name: user.name, role: user.role };
-  const res = NextResponse.json({ name: user.name, email: user.email, role: user.role });
+  const sessionUser = {
+    userId: Number(user.user_id),
+    email: user.email,
+    userNm: user.user_nm,
+    roleCd: user.role_cd,
+  };
+  const res = NextResponse.json({ userNm: user.user_nm, email: user.email, roleCd: user.role_cd });
   res.cookies.set(SESSION_COOKIE, createSessionValue(sessionUser), sessionCookieOptions);
   return res;
 });

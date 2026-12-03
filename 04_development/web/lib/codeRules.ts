@@ -1,7 +1,7 @@
 /**
- * 코드성 행(공통코드, 코드그룹, 상세코드) 검증 규칙.
+ * 코드성 행(코드 cd_mst, 상세코드 cd_dtl) 검증 규칙.
  * 화면(lib/editableGrid.ts)과 서버(lib/server/codeSave.ts)가 같은 규칙과 문구를 쓰도록 한 곳에 둔다.
- * 규칙: 03_design/screen-design.md SCR-004, SCR-005
+ * 규칙: 03_design/screen-design.md SCR-005. 문구는 승인된 2차 목업과 같다.
  */
 
 export const KEY_MAX_LENGTH = 50;
@@ -11,8 +11,7 @@ export const REMARK_MAX_LENGTH = 500;
 export const SORT_ORDER_MIN = -2147483648;
 export const SORT_ORDER_MAX = 2147483647;
 
-export const GROUP_HAS_DETAILS =
-  "상세코드가 남아 있는 그룹은 삭제할 수 없습니다. 상세코드를 먼저 삭제하세요.";
+export const CD_HAS_DTL = "상세코드가 남아 있는 코드는 삭제할 수 없습니다. 상세코드를 먼저 삭제하세요.";
 
 export interface CodeRuleLabels {
   keyLabel: string;
@@ -24,8 +23,8 @@ export interface CodeFields {
   /** 앞뒤 공백을 뗀 키 */
   key: string;
   name: unknown;
-  sortOrder?: unknown;
-  remark?: unknown;
+  sortOrd?: unknown;
+  rmk?: unknown;
 }
 
 function isBlank(v: unknown): boolean {
@@ -54,7 +53,7 @@ export function codeFieldIssues(row: CodeFields, cfg: CodeRuleLabels, duplicated
   }
 
   if (cfg.hasSortOrder) {
-    const so = row.sortOrder;
+    const so = row.sortOrd;
     if (so === null || so === undefined || !Number.isFinite(Number(so))) {
       issues.push("정렬순서는 숫자로 입력해야 합니다.");
     } else {
@@ -65,7 +64,7 @@ export function codeFieldIssues(row: CodeFields, cfg: CodeRuleLabels, duplicated
     }
   }
 
-  if (typeof row.remark === "string" && row.remark.length > REMARK_MAX_LENGTH) {
+  if (typeof row.rmk === "string" && row.rmk.length > REMARK_MAX_LENGTH) {
     issues.push(`비고는 최대 ${REMARK_MAX_LENGTH}자입니다.`);
   }
   return issues;

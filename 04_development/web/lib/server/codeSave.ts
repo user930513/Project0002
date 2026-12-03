@@ -3,14 +3,14 @@ import {
   type CodeRuleLabels,
   type SaveRowError,
   type SaveSection,
-  GROUP_HAS_DETAILS,
+  CD_HAS_DTL,
   codeFieldIssues,
 } from "../codeRules";
 import { pgErrorCode, withTransaction } from "./db";
 import { BAD_REQUEST_MESSAGE, errorJson } from "./http";
 
 /**
- * 코드성 테이블(common_code, code_group, code_detail) 일괄 저장.
+ * 코드성 테이블(cd_mst, cd_dtl) 일괄 저장.
  * 요청: { created: [], updated: [], deleted: [] }
  * - 한 번의 저장은 트랜잭션 하나. 하나라도 실패하면 전부 되돌리고 오류 행을 알려준다(tech-design.md 5장).
  * - 화면과 같은 검증(필수값, 길이, 중복, 정렬순서 숫자)을 서버에서 다시 한다.
@@ -18,7 +18,7 @@ import { BAD_REQUEST_MESSAGE, errorJson } from "./http";
  */
 
 export interface CodeTableSpec<T> {
-  table: "common_code" | "code_group" | "code_detail";
+  table: "cd_mst" | "cd_dtl";
   keyCol: string;
   nameCol: string;
   /** 요청 JSON 의 키·이름 필드 이름 */
@@ -31,16 +31,17 @@ export interface CodeTableSpec<T> {
 }
 
 export const VALIDATION_FAILED_MESSAGE = "입력 오류가 있어 저장하지 않았습니다.";
+export const CD_NOT_FOUND_MESSAGE = "코드를 찾을 수 없습니다. 다시 조회하세요.";
 
 interface CleanRow {
   key: string;
   name: string;
-  sortOrder: number;
+  sortOrd: number;
   useYn: boolean;
-  remark: string | null;
+  rmk: string | null;
 }
 
-class ValidationFailed extends Error {
+export class ValidationFailed extends Error {
   constructor(
     public status: number,
     public errorMessage: string,
@@ -50,12 +51,12 @@ class ValidationFailed extends Error {
   }
 }
 
-function isObject(v: unknown): v is Record<string, unknown> {
+export function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
 /** 요청 본문에서 created/updated/deleted 배열을 꺼낸다. 형식이 틀리면 null */
-function readSections(body: Record<string, unknown>) {
+export function readSections(body: Record<string, unknown>) {
   const out: Record<SaveSection, Record<string, unknown>[]> = { created: [], updated: [], deleted: [] };
   for (const s of ["created", "updated", "deleted"] as const) {
     const v = body[s];
@@ -75,29 +76,29 @@ function keyOf(item: Record<string, unknown>, keyField: string): string {
 function toCleanRow<T>(item: Record<string, unknown>, spec: CodeTableSpec<T>): CleanRow | null {
   const key = item[spec.keyField];
   const name = item[spec.nameField];
-  const remark = item.remark;
+  const rmk = item.rmk;
   const useYn = item.useYn;
   if (typeof key !== "string" || typeof name !== "string" || typeof useYn !== "boolean") return null;
-  if (remark !== undefined && remark !== null && typeof remark !== "string") return null;
-  let sortOrder = 0;
+  if (rmk !== undefined && rmk !== null && typeof rmk !== "string") return null;
+  let sortOrd = 0;
   if (spec.labels.hasSortOrder) {
-    const so = item.sortOrder;
+    const so = item.sortOrd;
     if (so !== null && typeof so !== "number") return null;
-    sortOrder = so as number;
+    sortOrd = so as number;
   }
   return {
     key: key.trim(),
     name: name.trim(),
-    sortOrder,
+    sortOrd,
     useYn,
-    remark: typeof remark === "string" && remark.trim() !== "" ? remark : null,
+    rmk: typeof rmk === "string" && rmk.trim() !== "" ? rmk : null,
   };
 }
 
 export async function saveCodeRows<T>(
   body: Record<string, unknown> | null,
   spec: CodeTableSpec<T>,
-  scope?: { col: "group_code"; value: string },
+  scope?: { col: "cd"; value: string },
 ): Promise<Response> {
   const sections = body ? readSections(body) : null;
   if (!sections) return errorJson(400, BAD_REQUEST_MESSAGE);
@@ -108,12 +109,9 @@ export async function saveCodeRows<T>(
   try {
     const result = await withTransaction(async (client: PoolClient) => {
       if (scope) {
-        // 상세코드: 그룹이 있어야 하고, 저장하는 동안 그룹이 지워지지 않게 잠근다
-        const g = await client.query(
-          "SELECT 1 FROM code_group WHERE group_code = $1 FOR SHARE",
-          [scope.value],
-        );
-        if (g.rowCount === 0) throw new ValidationFailed(404, "코드그룹을 찾을 수 없습니다. 다시 조회하세요.", []);
+        // 상세코드: 코드가 있어야 하고, 저장하는 동안 코드가 지워지지 않게 잠근다
+        const g = await client.query("SELECT 1 FROM cd_mst WHERE cd = $1 FOR SHARE", [scope.value]);
+        if (g.rowCount === 0) throw new ValidationFailed(404, CD_NOT_FOUND_MESSAGE, []);
       }
 
       const existing = new Set(
@@ -145,19 +143,18 @@ export async function saveCodeRows<T>(
         deletedKeys.push(k);
       });
 
-      // 상세코드가 있는 그룹 삭제 막기 (DB 제약 ON DELETE RESTRICT 와 함께)
-      if (spec.table === "code_group" && deletedKeys.length > 0) {
+      // 상세코드가 있는 코드 삭제 막기 (DB 제약 ON DELETE RESTRICT 와 함께)
+      if (spec.table === "cd_mst" && deletedKeys.length > 0) {
         const withDetails = new Set(
           (
-            await client.query<{ k: string }>(
-              "SELECT DISTINCT group_code AS k FROM code_detail WHERE group_code = ANY($1)",
-              [deletedKeys],
-            )
+            await client.query<{ k: string }>("SELECT DISTINCT cd AS k FROM cd_dtl WHERE cd = ANY($1)", [
+              deletedKeys,
+            ])
           ).rows.map((r) => r.k),
         );
         sections.deleted.forEach((item, i) => {
           const k = keyOf(item, spec.keyField);
-          if (withDetails.has(k)) push("deleted", i, k, GROUP_HAS_DETAILS);
+          if (withDetails.has(k)) push("deleted", i, k, CD_HAS_DTL);
         });
       }
       const deletedSet = new Set(deletedKeys);
@@ -208,11 +205,11 @@ export async function saveCodeRows<T>(
 
       const saved: T[] = [];
       for (const r of updatedRows) {
-        const sets = [`${spec.nameCol} = $2`, "use_yn = $3", "remark = $4"];
-        const params: unknown[] = [r.key, r.name, r.useYn, r.remark];
+        const sets = [`${spec.nameCol} = $2`, "use_yn = $3", "rmk = $4"];
+        const params: unknown[] = [r.key, r.name, r.useYn, r.rmk];
         if (spec.labels.hasSortOrder) {
-          params.push(r.sortOrder);
-          sets.push(`sort_order = $${params.length}`);
+          params.push(r.sortOrd);
+          sets.push(`sort_ord = $${params.length}`);
         }
         let where = `${spec.keyCol} = $1`;
         if (scope) {
@@ -220,18 +217,18 @@ export async function saveCodeRows<T>(
           where += ` AND ${scope.col} = $${params.length}`;
         }
         const res = await client.query(
-          `UPDATE ${spec.table} SET ${sets.join(", ")}, updated_at = now() WHERE ${where} RETURNING ${spec.columns}`,
+          `UPDATE ${spec.table} SET ${sets.join(", ")}, upd_dt = now() WHERE ${where} RETURNING ${spec.columns}`,
           params,
         );
         saved.push(spec.toApi(res.rows[0]));
       }
 
       for (const r of createdRows) {
-        const cols = [spec.keyCol, spec.nameCol, "use_yn", "remark"];
-        const vals: unknown[] = [r.key, r.name, r.useYn, r.remark];
+        const cols = [spec.keyCol, spec.nameCol, "use_yn", "rmk"];
+        const vals: unknown[] = [r.key, r.name, r.useYn, r.rmk];
         if (spec.labels.hasSortOrder) {
-          cols.push("sort_order");
-          vals.push(r.sortOrder);
+          cols.push("sort_ord");
+          vals.push(r.sortOrd);
         }
         if (scope) {
           cols.push(scope.col);
@@ -262,74 +259,52 @@ export async function saveCodeRows<T>(
     const code = pgErrorCode(e);
     if (code === "23505")
       return errorJson(409, `${keyLabel}가 중복되어 저장하지 않았습니다. 다시 조회한 뒤 저장하세요.`);
-    if (code === "23503")
-      return errorJson(
-        409,
-        spec.table === "code_group" ? GROUP_HAS_DETAILS : "코드그룹을 찾을 수 없습니다. 다시 조회하세요.",
-      );
+    if (code === "23503") return errorJson(409, spec.table === "cd_mst" ? CD_HAS_DTL : CD_NOT_FOUND_MESSAGE);
     throw e;
   }
 }
 
 // ---------- 테이블별 설정 ----------
 
-function iso(v: unknown): string {
+export function iso(v: unknown): string {
   return v instanceof Date ? v.toISOString() : String(v ?? "");
 }
 
-export const commonCodeSpec: CodeTableSpec<import("../types").CommonCode> = {
-  table: "common_code",
-  keyCol: "code",
-  nameCol: "code_name",
-  keyField: "code",
-  nameField: "codeName",
+export const cdMstSpec: CodeTableSpec<import("../types").CdMst> = {
+  table: "cd_mst",
+  keyCol: "cd",
+  nameCol: "cd_nm",
+  keyField: "cd",
+  nameField: "cdNm",
   labels: { keyLabel: "코드", nameLabel: "코드명", hasSortOrder: true },
-  columns: "code, code_name, sort_order, use_yn, remark, created_at, updated_at",
+  columns: "cd, cd_nm, sort_ord, use_yn, rmk, reg_dt, upd_dt",
   toApi: (r) => ({
-    code: String(r.code),
-    codeName: String(r.code_name),
-    sortOrder: Number(r.sort_order),
+    cd: String(r.cd),
+    cdNm: String(r.cd_nm),
+    sortOrd: Number(r.sort_ord),
     useYn: Boolean(r.use_yn),
-    remark: (r.remark as string | null) ?? "",
-    createdAt: iso(r.created_at),
-    updatedAt: iso(r.updated_at),
+    rmk: (r.rmk as string | null) ?? "",
+    regDt: iso(r.reg_dt),
+    updDt: iso(r.upd_dt),
   }),
 };
 
-export const codeGroupSpec: CodeTableSpec<import("../types").CodeGroup> = {
-  table: "code_group",
-  keyCol: "group_code",
-  nameCol: "group_name",
-  keyField: "groupCode",
-  nameField: "groupName",
-  labels: { keyLabel: "그룹코드", nameLabel: "그룹명", hasSortOrder: false },
-  columns: "group_code, group_name, use_yn, remark, created_at, updated_at",
+export const cdDtlSpec: CodeTableSpec<import("../types").CdDtl> = {
+  table: "cd_dtl",
+  keyCol: "dtl_cd",
+  nameCol: "dtl_cd_nm",
+  keyField: "dtlCd",
+  nameField: "dtlCdNm",
+  labels: { keyLabel: "상세코드", nameLabel: "상세코드명", hasSortOrder: true },
+  columns: "cd, dtl_cd, dtl_cd_nm, sort_ord, use_yn, rmk, reg_dt, upd_dt",
   toApi: (r) => ({
-    groupCode: String(r.group_code),
-    groupName: String(r.group_name),
+    cd: String(r.cd),
+    dtlCd: String(r.dtl_cd),
+    dtlCdNm: String(r.dtl_cd_nm),
+    sortOrd: Number(r.sort_ord),
     useYn: Boolean(r.use_yn),
-    remark: (r.remark as string | null) ?? "",
-    createdAt: iso(r.created_at),
-    updatedAt: iso(r.updated_at),
-  }),
-};
-
-export const codeDetailSpec: CodeTableSpec<import("../types").CodeDetail> = {
-  table: "code_detail",
-  keyCol: "code",
-  nameCol: "code_name",
-  keyField: "code",
-  nameField: "codeName",
-  labels: { keyLabel: "코드", nameLabel: "코드명", hasSortOrder: true },
-  columns: "group_code, code, code_name, sort_order, use_yn, remark, created_at, updated_at",
-  toApi: (r) => ({
-    groupCode: String(r.group_code),
-    code: String(r.code),
-    codeName: String(r.code_name),
-    sortOrder: Number(r.sort_order),
-    useYn: Boolean(r.use_yn),
-    remark: (r.remark as string | null) ?? "",
-    createdAt: iso(r.created_at),
-    updatedAt: iso(r.updated_at),
+    rmk: (r.rmk as string | null) ?? "",
+    regDt: iso(r.reg_dt),
+    updDt: iso(r.upd_dt),
   }),
 };

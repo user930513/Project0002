@@ -46,7 +46,6 @@ export default function SignupPage() {
         body: { name, email, password, passwordConfirm },
         redirectOn401: false,
       });
-      // 화면 상태는 다른 화면에 다녀와도 남으므로(Next.js Activity) 비밀번호가 남지 않게 지운다
       setPassword("");
       setPasswordConfirm("");
       router.push("/login");
