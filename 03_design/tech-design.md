@@ -3,7 +3,7 @@
 - 작성일: 2026-12-02
 - 작성: 개발 PM
 - 근거: `02_analysis/requirements.md`, `03_design/screen-design.md`(확정), `03_design/data-model.md`
-- 상태: **확정** (개발 PM 결정. 비용이 들지 않는 오픈소스 선택이라 총괄 PM 승인 대상 아님, 4장 참고)
+- 상태: **확정** (개발 PM 결정. 비용이 들지 않는 오픈소스 선택이라 총괄 PM 승인 대상 아님, 4장 참고). 2026-12-03 권한 구조 변경(3장 권한, 5장 API) 반영 중
 
 ## 1. 구조
 
@@ -35,13 +35,17 @@ PostgreSQL (basetemplate)
 ## 3. 인증
 
 - **로그인:** 이메일로 사용자를 찾아 비밀번호 해시를 비교합니다. 실패하면 이메일이 없는지 비밀번호가 틀렸는지 구분하지 않고 "이메일 또는 비밀번호가 올바르지 않습니다."를 보여줍니다(SCR-001).
-- **회원가입:** 권한은 `USER`. 이메일 중복이면 거절합니다.
+- **회원가입:** 기본 그룹 `DEFAULT`에 넣습니다(R-024). 이메일 중복이면 거절합니다.
 - **비밀번호 변경:** 현재 비밀번호를 확인한 뒤 바꿉니다.
 - **로그아웃:** 쿠키를 지웁니다.
 - **로그인 확인:**
   - API: 로그인 관련 API를 뺀 모든 API는 로그인하지 않았으면 401을 돌려줍니다.
   - 화면: 공통 레이아웃 화면은 로그인하지 않았으면 `/login`으로 보냅니다.
-- **권한:** `role_cd`(ADMIN/USER)를 쿠키와 화면 헤더에 표시합니다. 권한별 차이는 사용자 관리 화면이 관리자 전용인 것 하나뿐입니다(R-019).
+- **권한 (R-021~R-026):**
+  - 사용자 → 그룹(`user_mst.grp_cd`) → 롤(`user_grp.role_cd`) → 레벨(`role_mst.role_lvl`) 순으로 찾습니다.
+  - 레벨 9(최고)이면 모든 화면 조회·저장. 아니면 `menu_user_role`의 `read_yn`/`save_yn`을 씁니다.
+  - 그룹이나 롤의 사용여부가 "미사용"이면 화면 권한이 없는 것으로 봅니다. 소메뉴·대메뉴가 "미사용"이면 그 화면은 아무도 쓸 수 없습니다(최고 레벨 포함, 메뉴 관리 화면 제외: 메뉴를 되살릴 수 있게).
+  - 권한은 쿠키에 담지 않고, 요청마다 DB에서 확인합니다.
 - **첫 관리자 계정:** `04_development/db/setup.sh`가 개발용 관리자 `admin@example.com`을 만듭니다. 비밀번호는 환경변수 `ADMIN_PASSWORD`(기본값 `admin1234`, 로컬 개발 전용)입니다. 이미 있으면 건너뜁니다.
 
 ## 4. 결정 범위
@@ -59,15 +63,28 @@ PostgreSQL (basetemplate)
 | POST | `/api/auth/signup` | 회원가입 |
 | GET | `/api/auth/me` | 현재 사용자 (이름, 이메일, 권한) |
 | POST | `/api/auth/password` | 비밀번호 변경 |
-| GET | `/api/users?keyword=&roleCd=` | 사용자 조회 (관리자만) |
-| POST | `/api/users/save` | 사용자 일괄 저장 `{ updated:[], deleted:[] }` (관리자만, 추가 없음) |
+| GET | `/api/auth/menus` | 현재 사용자가 조회할 수 있는 메뉴(대메뉴·소메뉴)와 화면별 저장 권한 |
+| GET | `/api/users?keyword=&grpCd=` | 사용자 조회 |
+| POST | `/api/users/save` | 사용자 일괄 저장 `{ updated:[], deleted:[] }` (추가 없음) |
 | GET | `/api/codes?keyword=` | 코드(cd_mst) 조회 |
 | POST | `/api/codes/save` | 코드 일괄 저장 `{ created:[], updated:[], deleted:[] }` |
 | GET | `/api/codes/{cd}/details` | 상세코드(cd_dtl) 조회 |
 | POST | `/api/codes/{cd}/details/save` | 상세코드 일괄 저장 |
+| GET | `/api/groups?keyword=` | 그룹 조회 |
+| POST | `/api/groups/save` | 그룹 일괄 저장 |
+| GET | `/api/groups/{grpCd}/menus` | 그룹의 화면 권한 (모든 소메뉴 + 조회·저장) |
+| POST | `/api/groups/{grpCd}/menus/save` | 화면 권한 저장 `{ updated:[] }` |
+| GET | `/api/roles?keyword=` | 롤 조회 |
+| POST | `/api/roles/save` | 롤 일괄 저장 |
+| GET | `/api/menus?keyword=` | 대메뉴 조회 |
+| POST | `/api/menus/save` | 대메뉴 일괄 저장 |
+| GET | `/api/menus/{menuCd}/details` | 소메뉴 조회 |
+| POST | `/api/menus/{menuCd}/details/save` | 소메뉴 일괄 저장 |
 
-- **관리자 전용 API** (`/api/users/**`): 쿠키의 권한이 아니라 매번 DB(`user_mst.role_cd`)에서 권한을 확인합니다. 관리자가 아니면 403을 돌려줍니다.
-- 본인 계정 삭제와 본인 권한 변경은 서버에서도 거절합니다.
+- **화면 권한 확인:** 각 API는 해당 화면(소메뉴 경로)의 권한을 매번 DB에서 확인합니다. 조회 API는 `read_yn`, 저장 API는 `save_yn`이 없으면 403을 돌려줍니다. 화면(SCR)과 API의 대응은 코드 한 곳에 모아 둡니다.
+- 사용자 관리·그룹 관리 화면의 그룹·롤 선택 목록용 조회는 각 화면의 조회 권한으로 허용합니다.
+- **본인 보호 (서버에서도 거절):** 본인 계정 삭제·본인 그룹 변경, 본인 그룹 삭제·롤 변경, 본인 그룹의 그룹 관리 저장 권한 끄기, 본인 롤 삭제·레벨 변경.
+- **삭제 제한 (서버에서도 거절):** 사용자가 있는 그룹, `DEFAULT` 그룹, 그룹이 쓰는 롤, 소메뉴가 있는 대메뉴.
 
 - **일괄 저장:** 한 번의 저장은 하나의 트랜잭션입니다. 하나라도 실패하면 전부 되돌리고, 오류가 난 행을 알려줍니다.
 - **검증:** 화면과 같은 검증(필수값, 길이, 중복, 정렬순서 숫자)을 서버에서도 다시 합니다.
