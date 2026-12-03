@@ -128,6 +128,14 @@ export function editableFor<T>(keyField?: string) {
   };
 }
 
+/** 조회 권한만 있는 화면: 모든 컬럼을 편집할 수 없게 한다 (screen-design.md 4장 3번) */
+export function readOnlyColumns<T>(
+  cols: ColDef<EditRow<T>>[],
+  readOnly: boolean,
+): ColDef<EditRow<T>>[] {
+  return readOnly ? cols.map((c) => ({ ...c, editable: false })) : cols;
+}
+
 export function statusColumn<T>(): ColDef<EditRow<T>> {
   return {
     headerName: "상태",

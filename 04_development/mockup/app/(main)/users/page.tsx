@@ -2,7 +2,6 @@
 
 import { AgGridReact } from "ag-grid-react";
 import type { ColDef, EditableCallbackParams, ValueFormatterParams } from "ag-grid-community";
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUnsavedChangesGuard } from "@/components/AppShell";
 import GridSection from "@/components/GridSection";
@@ -19,6 +18,7 @@ import {
   getRowIdOf,
   gridLocaleText,
   gridTheme,
+  readOnlyColumns,
   statusColumn,
   stripRow,
   textColumn,
@@ -26,29 +26,31 @@ import {
   useEditableRows,
 } from "@/lib/editableGrid";
 import { useMockStore } from "@/lib/MockStore";
-import type { RoleCd, UserMst } from "@/lib/types";
+import { useScreenPermission } from "@/lib/permission";
+import type { UserGrp, UserMst } from "@/lib/types";
 
 type Row = EditRow<UserMst>;
-type RoleFilter = "ALL" | RoleCd;
+/** "ALL" 또는 그룹코드 */
+type GrpFilter = string;
 
 const UNSAVED_SEARCH_CONFIRM = "저장하지 않은 변경 사항이 있습니다. 다시 조회할까요?";
 const SELF_DELETE_BLOCKED = "본인 계정은 삭제할 수 없습니다.";
 
-const ROLE_LABEL: Record<RoleCd, string> = { ADMIN: "관리자", USER: "일반" };
-
-function roleFormatter(p: ValueFormatterParams): string {
-  return ROLE_LABEL[p.value as RoleCd] ?? "";
+function sortGroups(groups: UserGrp[]): UserGrp[] {
+  return [...groups].sort(
+    (a, b) => (a.sortOrd ?? 0) - (b.sortOrd ?? 0) || a.grpCd.localeCompare(b.grpCd),
+  );
 }
 
 /** 행 추가가 없는 화면이라 쓰이지 않지만 useEditableRows 에 필요하다 */
 function emptyUser(): UserMst {
-  return { userId: 0, email: "", pwd: "", userNm: "", roleCd: "USER", regDt: "", updDt: "" };
+  return { userId: 0, email: "", pwd: "", userNm: "", grpCd: "", regDt: "", updDt: "" };
 }
 
-function filterUsers(data: UserMst[], keyword: string, roleFilter: RoleFilter): UserMst[] {
+function filterUsers(data: UserMst[], keyword: string, grpFilter: GrpFilter): UserMst[] {
   const kw = keyword.trim().toLowerCase();
   return data.filter((u) => {
-    if (roleFilter !== "ALL" && u.roleCd !== roleFilter) return false;
+    if (grpFilter !== "ALL" && u.grpCd !== grpFilter) return false;
     if (!kw) return true;
     return u.email.toLowerCase().includes(kw) || u.userNm.toLowerCase().includes(kw);
   });
@@ -60,70 +62,73 @@ function validateUserRows(rows: Row[]): ValidationIssue[] {
     if (r._status !== "수정") continue;
     const name = trimText(r.userNm);
     if (!name) issues.push({ rowId: r._rowId, message: "이름은 필수입니다." });
-    else if (name.length > 100) issues.push({ rowId: r._rowId, message: "이름은 최대 100자입니다." });
+    else if (name.length > 100)
+      issues.push({ rowId: r._rowId, message: "이름은 최대 100자입니다." });
+    if (!trimText(r.grpCd)) issues.push({ rowId: r._rowId, message: "그룹은 필수입니다." });
   }
   return issues;
 }
 
 /**
- * SCR-004 사용자 관리 (1-grid, 관리자만)
+ * SCR-004 사용자 관리 (1-grid, 화면 권한)
  * - 행 추가 없음. 새 사용자는 회원가입으로만 만든다 (D-019)
- * - 본인 계정은 삭제할 수 없고, 본인 권한도 바꿀 수 없다
- * - 일반 사용자가 들어오면 /codes 로 보낸다 (R-019)
+ * - 본인 계정은 삭제할 수 없고, 본인 그룹도 바꿀 수 없다 (D-028)
+ * - 그룹 선택 목록에는 "사용" 그룹만 나온다
+ * - 조회 권한이 없으면 공통 레이아웃이 첫 허용 화면으로 보내고, 저장 권한이 없으면 버튼을 숨기고 편집을 막는다
  */
 export default function UsersPage() {
-  const router = useRouter();
-  const { users, setUsers, currentUser } = useMockStore();
-  const isAdmin = currentUser?.roleCd === "ADMIN";
+  const { users, setUsers, currentUser, groups } = useMockStore();
+  const readOnly = !useScreenPermission().save;
   const myUserId = currentUser?.userId ?? null;
+  const sortedGroups = useMemo(() => sortGroups(groups), [groups]);
 
   const gridRef = useRef<AgGridReact<Row>>(null);
   const [keyword, setKeyword] = useState("");
-  const [roleFilter, setRoleFilter] = useState<RoleFilter>("ALL");
+  const [grpFilter, setGrpFilter] = useState<GrpFilter>("ALL");
   const [message, setMessage] = useState<GridMessage | null>(null);
 
   const grid = useEditableRows<UserMst>(emptyUser, () => users);
   const { rows, setRows, errorRowIds, setErrorRowIds } = grid;
   useUnsavedChangesGuard(grid.hasChanges);
 
-  // 일반 사용자는 코드 관리로 보낸다
-  useEffect(() => {
-    if (currentUser && !isAdmin) router.replace("/codes");
-  }, [currentUser, isAdmin, router]);
-
-  const columnDefs = useMemo<ColDef<Row>[]>(
-    () => [
-      statusColumn<UserMst>(),
-      { headerName: "이메일", field: "email", flex: 1, minWidth: 220, editable: false },
-      textColumn<UserMst>("이름", "userNm", 100, { width: 180 }),
-      {
-        headerName: "권한",
-        field: "roleCd",
-        width: 120,
-        cellEditor: "agSelectCellEditor",
-        cellEditorParams: { values: ["ADMIN", "USER"] },
-        valueFormatter: roleFormatter,
-        // 본인 권한은 바꿀 수 없다
-        editable: (p: EditableCallbackParams<Row>) =>
-          editableFor<UserMst>()(p) && p.data?.userId !== myUserId,
-      },
-      {
-        headerName: "등록일시",
-        field: "regDt",
-        width: 160,
-        editable: false,
-        valueFormatter: dateTimeFormatter,
-      },
-      {
-        headerName: "수정일시",
-        field: "updDt",
-        width: 160,
-        editable: false,
-        valueFormatter: dateTimeFormatter,
-      },
-    ],
-    [myUserId],
-  );
+  const columnDefs = useMemo<ColDef<Row>[]>(() => {
+    const grpName = (p: ValueFormatterParams) =>
+      groups.find((g) => g.grpCd === p.value)?.grpNm ?? (p.value as string) ?? "";
+    return readOnlyColumns<UserMst>(
+      [
+        statusColumn<UserMst>(),
+        { headerName: "이메일", field: "email", flex: 1, minWidth: 220, editable: false },
+        textColumn<UserMst>("이름", "userNm", 100, { width: 180 }),
+        {
+          headerName: "그룹",
+          field: "grpCd",
+          width: 160,
+          cellEditor: "agSelectCellEditor",
+          // 사용여부가 "사용"인 그룹만 고를 수 있다
+          cellEditorParams: { values: sortedGroups.filter((g) => g.useYn).map((g) => g.grpCd) },
+          valueFormatter: grpName,
+          // 본인 그룹은 바꿀 수 없다 (D-028)
+          editable: (p: EditableCallbackParams<Row>) =>
+            editableFor<UserMst>()(p) && p.data?.userId !== myUserId,
+        },
+        {
+          headerName: "등록일시",
+          field: "regDt",
+          width: 160,
+          editable: false,
+          valueFormatter: dateTimeFormatter,
+        },
+        {
+          headerName: "수정일시",
+          field: "updDt",
+          width: 160,
+          editable: false,
+          valueFormatter: dateTimeFormatter,
+        },
+      ],
+      readOnly,
+    );
+  }, [myUserId, groups, sortedGroups, readOnly]);
 
   const rowClassRules = useMemo(() => errorRowClassRules<UserMst>(errorRowIds), [errorRowIds]);
   useEffect(() => {
@@ -132,9 +137,9 @@ export default function UsersPage() {
 
   const handleSearch = useCallback(() => {
     if (grid.hasChanges && !window.confirm(UNSAVED_SEARCH_CONFIRM)) return;
-    grid.load(filterUsers(users, keyword, roleFilter));
+    grid.load(filterUsers(users, keyword, grpFilter));
     setMessage(null);
-  }, [grid, users, keyword, roleFilter]);
+  }, [grid, users, keyword, grpFilter]);
 
   const handleDelete = useCallback(() => {
     const selected = gridRef.current?.api?.getSelectedRows()[0];
@@ -201,7 +206,7 @@ export default function UsersPage() {
         .filter((u) => !deletedIds.has(u.userId))
         .map((u) => {
           const m = modifiedById.get(u.userId);
-          return m ? { ...u, userNm: m.userNm, roleCd: m.roleCd, updDt: m.updDt } : u;
+          return m ? { ...u, userNm: m.userNm, grpCd: m.grpCd, updDt: m.updDt } : u;
         }),
     );
     setRows(nextRows);
@@ -211,8 +216,6 @@ export default function UsersPage() {
       text: `저장했습니다. (수정 ${modified}건, 삭제 ${deleted}건)`,
     });
   }, [grid.hasChanges, rows, users, setUsers, setRows, setErrorRowIds]);
-
-  if (!isAdmin) return null;
 
   return (
     <>
@@ -233,18 +236,21 @@ export default function UsersPage() {
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
         />
-        <label className={styles.searchLabel} htmlFor="roleFilter">
-          권한
+        <label className={styles.searchLabel} htmlFor="grpFilter">
+          그룹
         </label>
         <select
-          id="roleFilter"
+          id="grpFilter"
           className={styles.searchSelect}
-          value={roleFilter}
-          onChange={(e) => setRoleFilter(e.target.value as RoleFilter)}
+          value={grpFilter}
+          onChange={(e) => setGrpFilter(e.target.value)}
         >
           <option value="ALL">전체</option>
-          <option value="ADMIN">관리자</option>
-          <option value="USER">일반</option>
+          {sortedGroups.map((g) => (
+            <option key={g.grpCd} value={g.grpCd}>
+              {g.grpNm}
+            </option>
+          ))}
         </select>
         <span className={styles.spacer} />
         <button type="submit" className={styles.primaryButton}>
@@ -253,6 +259,7 @@ export default function UsersPage() {
       </form>
 
       <GridSection
+        readOnly={readOnly}
         onDelete={handleDelete}
         onSave={handleSave}
         message={message}

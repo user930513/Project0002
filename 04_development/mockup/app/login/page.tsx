@@ -11,7 +11,8 @@ import { isBlank, isEmail } from "@/lib/validation";
 
 /**
  * SCR-001 로그인. 목업이므로 형식 검증만 하고(비밀번호는 비교하지 않음) 통과하면 로그인한다.
- * 회원가입한 계정의 이메일이면 그 계정으로, 그 밖의 이메일이면 관리자 홍길동으로 들어간다.
+ * 가짜 사용자·회원가입한 사용자의 이메일이면 그 사용자로, 그 밖의 이메일이면 관리자 홍길동으로 들어간다.
+ * 로그인 후에는 "/" 로 가서 조회 권한이 있는 첫 번째 화면으로 이동한다 (screen-design.md 2장).
  */
 export default function LoginPage() {
   const router = useRouter();
@@ -35,7 +36,7 @@ export default function LoginPage() {
       setFailed(true);
       return;
     }
-    router.push("/codes");
+    router.push("/");
   }
 
   return (
@@ -46,6 +47,16 @@ export default function LoginPage() {
           <p className={styles.systemName}>기본 템플릿</p>
           <h1 className={styles.title}>로그인</h1>
           <form className={styles.form} onSubmit={handleSubmit} noValidate>
+            {/* 목업에서만 표시 (T-006). 실제 구현에서는 표시하지 않는다. */}
+            <div className={styles.formNote} role="note">
+              목업 로그인: 가짜 사용자나 회원가입한 사용자의 이메일이면 그 사용자로, 그 밖의
+              이메일이면 홍길동(관리자 그룹)으로 들어갑니다. 비밀번호는 확인하지 않습니다.
+              <ul className={styles.noteList}>
+                <li>admin@example.com 홍길동 (관리자 그룹)</li>
+                <li>kim@example.com 김철수 (기본 그룹)</li>
+                <li>park@example.com 박민수 (조회 그룹)</li>
+              </ul>
+            </div>
             {failed && (
               <div className={styles.formError} role="alert">
                 이메일 또는 비밀번호가 올바르지 않습니다.

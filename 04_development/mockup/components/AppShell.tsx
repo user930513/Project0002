@@ -2,16 +2,11 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useRef } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import MockBanner from "./MockBanner";
 import styles from "./AppShell.module.css";
 import { useMockStore } from "@/lib/MockStore";
-
-/** 좌측 메뉴. 사용자 관리는 관리자에게만 표시한다 (screen-design.md 3장) */
-const MENUS = [
-  { href: "/users", label: "사용자 관리", adminOnly: true },
-  { href: "/codes", label: "코드 관리", adminOnly: false },
-];
+import { NON_MENU_PATHS, useMenuTree, useScreenPermission } from "@/lib/permission";
 
 const UNSAVED_MOVE_CONFIRM = "저장하지 않은 변경 사항이 있습니다. 이동할까요?";
 
@@ -30,11 +25,21 @@ export function useUnsavedChangesGuard(hasChanges: boolean) {
   useEffect(() => () => setHasChanges(false), [setHasChanges]);
 }
 
-/** 공통 레이아웃: 상단 헤더 + 좌측 메뉴 (screen-design.md 3장) */
+/**
+ * 공통 레이아웃: 상단 헤더 + 좌측 메뉴 (screen-design.md 3장)
+ * - 좌측 메뉴는 메모리 저장소의 menu_mst / menu_dtl 에서 조회 권한이 있는 것만 그린다
+ * - 조회 권한이 없는 화면에 주소로 들어오면 조회 권한이 있는 첫 번째 화면으로 보낸다 (없으면 "/" 의 안내)
+ */
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { currentUser, logout } = useMockStore();
+  const { currentUser, logout, groups } = useMockStore();
+  const { tree, firstPath } = useMenuTree();
+  const permission = useScreenPermission();
+  const isMenuPath = !NON_MENU_PATHS.includes(pathname);
+  const blocked = !!currentUser && isMenuPath && !permission.read;
+  /** 대메뉴를 눌러 펼침(true)·접음(false)을 바꾼 기록. 기록이 없으면 현재 화면이 속한 대메뉴만 펼친다 */
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const hasChangesRef = useRef(false);
   const setHasChanges = useCallback((v: boolean) => {
     hasChangesRef.current = v;
@@ -66,6 +71,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     if (!currentUser) router.replace("/login");
   }, [currentUser, router]);
 
+  // 조회 권한이 없는 화면이면 첫 허용 화면으로 보낸다 (screen-design.md 3장, D-027)
+  useEffect(() => {
+    if (blocked) router.replace(firstPath ?? "/");
+  }, [blocked, firstPath, router]);
+
   if (!currentUser) return null;
 
   function handleLogout() {
@@ -74,20 +84,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     router.push("/login");
   }
 
-  const isAdmin = currentUser.roleCd === "ADMIN";
-  const roleLabel = isAdmin ? "관리자" : "일반";
-  const menus = MENUS.filter((m) => !m.adminOnly || isAdmin);
+  const grpNm = groups.find((g) => g.grpCd === currentUser.grpCd)?.grpNm;
+  const currentMenuCd = tree.find((t) => t.items.some((d) => d.menuUrl === pathname))?.mst.menuCd;
+  const isOpen = (menuCd: string) => toggled[menuCd] ?? menuCd === currentMenuCd;
 
   return (
     <div className={styles.shell}>
       <MockBanner />
       <header className={styles.header}>
-        <Link href="/codes" className={styles.systemName} onClickCapture={guardLink("/codes")}>
+        <Link href="/" className={styles.systemName} onClickCapture={guardLink("/")}>
           기본 템플릿
         </Link>
         <div className={styles.userArea}>
           <span className={styles.userName}>
-            {currentUser.userNm}({roleLabel})
+            {currentUser.userNm}
+            {grpNm ? `(${grpNm})` : ""}
           </span>
           <Link
             href="/account/password"
@@ -104,22 +115,48 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <div className={styles.body}>
         <nav className={styles.sidebar} aria-label="메뉴">
           <ul className={styles.menu}>
-            {menus.map((m) => (
-              <li key={m.href}>
-                <Link
-                  href={m.href}
-                  className={pathname === m.href ? styles.menuLinkActive : styles.menuLink}
-                  aria-current={pathname === m.href ? "page" : undefined}
-                  onClickCapture={guardLink(m.href)}
-                >
-                  {m.label}
-                </Link>
-              </li>
-            ))}
+            {tree.map(({ mst, items }) => {
+              const open = isOpen(mst.menuCd);
+              return (
+                <li key={mst.menuCd}>
+                  <button
+                    type="button"
+                    className={styles.menuGroup}
+                    aria-expanded={open}
+                    onClick={() => setToggled((prev) => ({ ...prev, [mst.menuCd]: !open }))}
+                  >
+                    <span className={styles.menuArrow} aria-hidden="true">
+                      {open ? "▼" : "▶"}
+                    </span>
+                    {mst.menuNm}
+                  </button>
+                  {open && (
+                    <ul className={styles.subMenu}>
+                      {items.map((d) => (
+                        <li key={`${d.menuCd}/${d.menuDtlCd}`}>
+                          <Link
+                            href={d.menuUrl}
+                            className={
+                              pathname === d.menuUrl ? styles.menuLinkActive : styles.menuLink
+                            }
+                            aria-current={pathname === d.menuUrl ? "page" : undefined}
+                            onClickCapture={guardLink(d.menuUrl)}
+                          >
+                            {d.menuDtlNm}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </nav>
         <main className={styles.content}>
-          <UnsavedChangesContext.Provider value={setHasChanges}>{children}</UnsavedChangesContext.Provider>
+          <UnsavedChangesContext.Provider value={setHasChanges}>
+            {blocked ? null : children}
+          </UnsavedChangesContext.Provider>
         </main>
       </div>
     </div>
