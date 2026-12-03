@@ -60,6 +60,7 @@ const UNSAVED_SEARCH_CONFIRM = "저장하지 않은 변경 사항이 있습니�
 const GRP_IS_MINE = "본인이 속한 그룹은 삭제할 수 없습니다.";
 const GRP_IS_DEFAULT = "기본 그룹(DEFAULT)은 삭제할 수 없습니다.";
 const GRP_HAS_USERS = "소속 사용자가 있는 그룹은 삭제할 수 없습니다.";
+const SELF_GRP_UNUSED = "본인 그룹은 미사용으로 바꿀 수 없습니다.";
 const SELF_GRP_ADMIN_SAVE = "본인 그룹의 그룹 관리 저장 권한은 끌 수 없습니다.";
 const SAVE_GROUP_FIRST = "그룹을 먼저 저장하세요.";
 const TOP_LEVEL_LOCKED = "최고 레벨 롤이라 모든 화면을 쓸 수 있습니다.";
@@ -103,7 +104,8 @@ const rowSelection = { mode: "singleRow", checkboxes: false, enableClickSelectio
 /**
  * SCR-006 그룹 관리 (2-grid: user_grp - 그룹별 화면 권한 menu_user_role)
  * - 아래 grid 는 "사용" 소메뉴를 모두 보여주고 조회·저장 체크박스만 바꾼다 (행 추가·삭제 없음)
- * - 삭제 제한·본인 보호: screen-design.md SCR-006, D-028
+ * - 삭제 제한·본인 보호: screen-design.md SCR-006, D-028, D-029
+ * - 최고 레벨 그룹은 체크 값을 잠근 채 보여주고 아래 grid [저장]을 숨긴다 (D-029)
  */
 export default function GroupsPage() {
   const {
@@ -149,12 +151,15 @@ export default function GroupsPage() {
         ? TOP_LEVEL_LOCKED
         : undefined;
 
-  /** 고른 그룹의 아래 grid 행: "사용" 소메뉴 전체 (대메뉴 정렬순서 → 소메뉴 정렬순서) */
+  /**
+   * 고른 그룹의 아래 grid 행: 대메뉴·소메뉴 모두 "사용"인 소메뉴 전체 (대메뉴 정렬순서 → 소메뉴 정렬순서).
+   * 좌측 메뉴에 나올 수 있는 화면과 같은 범위 (D-029)
+   */
   const buildPermLines = useCallback(
     (grpCd: string): PermLine[] => {
       const mstOrd = new Map(menuMst.map((m) => [m.menuCd, m]));
       return menuDtl
-        .filter((d) => d.useYn)
+        .filter((d) => d.useYn && !!mstOrd.get(d.menuCd)?.useYn)
         .sort((a, b) => {
           const ma = mstOrd.get(a.menuCd);
           const mb = mstOrd.get(b.menuCd);
@@ -211,7 +216,12 @@ export default function GroupsPage() {
             editableFor<UserGrp>()(p) && !(p.data?._status !== "신규" && p.data?.grpCd === myGrpCd),
         },
         sortOrderColumn<UserGrp>(),
-        usageColumn<UserGrp>(),
+        {
+          ...usageColumn<UserGrp>(),
+          // 본인 그룹은 미사용으로 바꿀 수 없다 (D-029)
+          editable: (p: EditableCallbackParams<MstRow>) =>
+            editableFor<UserGrp>()(p) && !(p.data?._status !== "신규" && p.data?.grpCd === myGrpCd),
+        },
         textColumn<UserGrp>("비고", "rmk", 500, { flex: 1.5, minWidth: 180 }),
       ],
       readOnly,
@@ -358,6 +368,7 @@ export default function GroupsPage() {
         if (saved && saved.roleCd !== r.roleCd) {
           issues.push({ rowId: r._rowId, message: "본인 그룹의 롤은 바꿀 수 없습니다." });
         }
+        if (!r.useYn) issues.push({ rowId: r._rowId, message: SELF_GRP_UNUSED });
       }
       if (r._status === "삭제") {
         const reason = deleteBlockedReason(r.grpCd);
@@ -593,7 +604,7 @@ export default function GroupsPage() {
       <GridSection
         title={`화면 권한 : ${selectedGrp ? selectedGrp.grpNm || "(그룹명 없음)" : "선택한 그룹 없음"}`}
         hint={detailHint}
-        readOnly={readOnly}
+        readOnly={readOnly || selectedIsTopLevel}
         onSave={handleDetailSave}
         message={detailMessage}
         gridClassName={styles.gridDetail}

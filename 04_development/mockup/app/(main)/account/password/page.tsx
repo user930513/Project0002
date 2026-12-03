@@ -11,7 +11,7 @@ type Errors = { currentPassword?: string; newPassword?: string; newPasswordConfi
 
 /** SCR-003 비밀번호 변경. 가짜 사용자의 비밀번호(메모리)와 비교한다. */
 export default function PasswordPage() {
-  const { changePassword } = useMockStore();
+  const { changePassword, currentUser } = useMockStore();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newPasswordConfirm, setNewPasswordConfirm] = useState("");
@@ -47,9 +47,9 @@ export default function PasswordPage() {
       <PageTitle>비밀번호 변경</PageTitle>
       <div className={styles.panel}>
         <form className={styles.form} onSubmit={handleSubmit} noValidate>
-          {/* 목업에서만 표시 (D-013). 실제 구현에서는 표시하지 않는다. */}
+          {/* 목업에서만 표시 (D-013, D-029: 로그인한 사용자의 목업 비밀번호). 실제 구현에서는 표시하지 않는다. */}
           <div className={styles.formNote} role="note">
-            목업 현재 비밀번호: admin1234
+            목업 현재 비밀번호: {currentUser?.pwd}
           </div>
           {done && <div className={styles.formSuccess}>비밀번호를 변경했습니다.</div>}
           <TextField

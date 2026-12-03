@@ -17,6 +17,12 @@ export const TOP_ROLE_LEVEL = 9;
 /** 메뉴 관리 화면 경로. 메뉴를 되살릴 수 있게 메뉴 "미사용" 규칙에서 뺀다 (tech-design.md 3장) */
 export const MENU_ADMIN_URL = "/menus";
 
+/**
+ * 핵심 화면 경로 (D-029): 그룹 관리·메뉴 관리. 이 두 화면을 잃으면 권한과 메뉴를 되살릴 수 없으므로
+ * 소메뉴 삭제·경로 변경·미사용과, 속한 대메뉴의 미사용을 막는다 (SCR-008)
+ */
+export const CORE_MENU_URLS = ["/groups", MENU_ADMIN_URL];
+
 /** 권한과 관계없이 모든 사용자가 쓰는 화면 (메뉴가 아님): 첫 화면 이동용 루트, 비밀번호 변경 */
 export const NON_MENU_PATHS = ["/", "/account/password"];
 

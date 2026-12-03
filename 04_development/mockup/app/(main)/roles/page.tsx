@@ -37,6 +37,7 @@ const UNSAVED_SEARCH_CONFIRM = "저장하지 않은 변경 사항이 있습니�
 const ROLE_IS_MINE = "본인 그룹의 롤은 삭제할 수 없습니다.";
 const ROLE_IN_USE = "그룹이 쓰고 있는 롤은 삭제할 수 없습니다.";
 const ROLE_LVL_MIN = 1;
+const SELF_ROLE_UNUSED = "본인 그룹의 롤은 미사용으로 바꿀 수 없습니다.";
 
 function emptyRole(): RoleMst {
   return {
@@ -62,7 +63,7 @@ function filterRoles(data: RoleMst[], keyword: string): RoleMst[] {
 /**
  * SCR-007 롤 관리 (1-grid: role_mst)
  * - 레벨은 1~9 정수, 9가 최고 레벨 (D-025)
- * - 그룹이 쓰고 있는 롤은 삭제할 수 없다. 본인 그룹의 롤은 삭제할 수 없고 레벨도 바꿀 수 없다 (D-028)
+ * - 그룹이 쓰고 있는 롤은 삭제할 수 없다. 본인 그룹의 롤은 삭제할 수 없고 레벨·미사용도 바꿀 수 없다 (D-028, D-029)
  */
 export default function RolesPage() {
   const { roles, setRoles, groups, currentUser } = useMockStore();
@@ -101,7 +102,13 @@ export default function RolesPage() {
               !(p.data?._status !== "신규" && p.data?.roleCd === myRoleCd),
           },
           sortOrderColumn<RoleMst>(),
-          usageColumn<RoleMst>(),
+          {
+            ...usageColumn<RoleMst>(),
+            // 본인 그룹의 롤은 미사용으로 바꿀 수 없다 (D-029)
+            editable: (p: EditableCallbackParams<Row>) =>
+              editableFor<RoleMst>()(p) &&
+              !(p.data?._status !== "신규" && p.data?.roleCd === myRoleCd),
+          },
           textColumn<RoleMst>("비고", "rmk", 500, { flex: 1.5, minWidth: 200 }),
         ],
         readOnly,
@@ -190,6 +197,7 @@ export default function RolesPage() {
         if (saved && saved.roleLvl !== r.roleLvl) {
           issues.push({ rowId: r._rowId, message: "본인 그룹의 롤은 레벨을 바꿀 수 없습니다." });
         }
+        if (!r.useYn) issues.push({ rowId: r._rowId, message: SELF_ROLE_UNUSED });
       }
       if (r._status === "삭제") {
         const reason = deleteBlockedReason(r.roleCd);

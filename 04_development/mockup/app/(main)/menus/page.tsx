@@ -1,7 +1,7 @@
 "use client";
 
 import { AgGridReact } from "ag-grid-react";
-import type { ColDef, SelectionChangedEvent } from "ag-grid-community";
+import type { ColDef, EditableCallbackParams, SelectionChangedEvent } from "ag-grid-community";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUnsavedChangesGuard } from "@/components/AppShell";
 import GridSection from "@/components/GridSection";
@@ -28,7 +28,7 @@ import {
   validateCodeRows,
 } from "@/lib/editableGrid";
 import { useMockStore } from "@/lib/MockStore";
-import { useScreenPermission } from "@/lib/permission";
+import { CORE_MENU_URLS, useScreenPermission } from "@/lib/permission";
 import type { MenuDtl, MenuMst } from "@/lib/types";
 
 type MstRow = EditRow<MenuMst>;
@@ -38,6 +38,11 @@ const UNSAVED_MOVE_CONFIRM = "저장하지 않은 변경 사항이 있습니다.
 const UNSAVED_SEARCH_CONFIRM = "저장하지 않은 변경 사항이 있습니다. 다시 조회할까요?";
 const MENU_HAS_DTL = "소메뉴가 남아 있는 대메뉴는 삭제할 수 없습니다. 소메뉴를 먼저 삭제하세요.";
 const URL_MAX_LENGTH = 200;
+// 핵심 화면 보호 (D-029)
+const CORE_DTL_DELETE = "그룹 관리·메뉴 관리 소메뉴는 삭제할 수 없습니다.";
+const CORE_DTL_URL = "그룹 관리·메뉴 관리 소메뉴는 경로를 바꿀 수 없습니다.";
+const CORE_DTL_UNUSED = "그룹 관리·메뉴 관리 소메뉴는 미사용으로 바꿀 수 없습니다.";
+const CORE_MST_UNUSED = "그룹 관리·메뉴 관리 소메뉴가 속한 대메뉴는 미사용으로 바꿀 수 없습니다.";
 
 function emptyMst(): MenuMst {
   return { menuCd: "", menuNm: "", sortOrd: 0, useYn: true, regDt: "", updDt: "" };
@@ -72,6 +77,8 @@ const rowSelection = { mode: "singleRow", checkboxes: false, enableClickSelectio
  * - 마스터-디테일 동작은 SCR-005 코드 관리와 같다
  * - 경로(URL): 필수, "/" 로 시작, 전체 소메뉴에서 중복 불가, 최대 200자
  * - 소메뉴가 남은 대메뉴는 삭제 불가. 소메뉴를 삭제하면 그 화면 권한도 지운다
+ * - 핵심 화면 보호 (D-029): 그룹 관리·메뉴 관리 소메뉴는 삭제·경로 변경·미사용 불가,
+ *   속한 대메뉴도 미사용 불가. 저장소의 경로로 찾는다 (경로를 못 바꾸므로 보호가 유지된다)
  */
 export default function MenusPage() {
   const { menuMst, setMenuMst, menuDtl, setMenuDtl, menuUserRole, setMenuUserRole } =
@@ -88,6 +95,25 @@ export default function MenusPage() {
   const master = useEditableRows<MenuMst>(emptyMst, () => menuMst);
   const detail = useEditableRows<MenuDtl>(emptyDtl);
   useUnsavedChangesGuard(master.hasChanges || detail.hasChanges);
+
+  /** 저장된 소메뉴가 핵심 화면(그룹 관리·메뉴 관리)인지 */
+  const isCoreDtl = useCallback(
+    (menuCd: string, menuDtlCd: string) => {
+      const saved = menuDtl.find((d) => d.menuCd === menuCd && d.menuDtlCd === menuDtlCd);
+      return !!saved && CORE_MENU_URLS.includes(saved.menuUrl);
+    },
+    [menuDtl],
+  );
+  const isCoreDtlRow = useCallback(
+    (r: DtlRow | undefined) => !!r && r._status !== "신규" && isCoreDtl(r.menuCd, r.menuDtlCd),
+    [isCoreDtl],
+  );
+  /** 저장된 대메뉴에 핵심 화면 소메뉴가 있는지 */
+  const hasCoreDtl = useCallback(
+    (menuCd: string) =>
+      menuDtl.some((d) => d.menuCd === menuCd && CORE_MENU_URLS.includes(d.menuUrl)),
+    [menuDtl],
+  );
 
   const selectedMst = master.rows.find((r) => r._rowId === selectedRowId) ?? null;
   const detailAddBlockedReason = !selectedMst
@@ -108,11 +134,17 @@ export default function MenusPage() {
           }),
           textColumn<MenuMst>("대메뉴명", "menuNm", 100, { flex: 1, minWidth: 180 }),
           sortOrderColumn<MenuMst>(),
-          usageColumn<MenuMst>(),
+          {
+            ...usageColumn<MenuMst>(),
+            // 핵심 화면 소메뉴가 속한 대메뉴는 미사용으로 바꿀 수 없다 (D-029)
+            editable: (p: EditableCallbackParams<MstRow>) =>
+              editableFor<MenuMst>()(p) &&
+              !(p.data?._status !== "신규" && hasCoreDtl(p.data?.menuCd ?? "")),
+          },
         ],
         readOnly,
       ),
-    [readOnly],
+    [readOnly, hasCoreDtl],
   );
 
   const detailColumns = useMemo<ColDef<DtlRow>[]>(
@@ -125,13 +157,24 @@ export default function MenusPage() {
             editable: editableFor<MenuDtl>("menuDtlCd"),
           }),
           textColumn<MenuDtl>("소메뉴명", "menuDtlNm", 100, { flex: 1, minWidth: 160 }),
-          textColumn<MenuDtl>("경로(URL)", "menuUrl", URL_MAX_LENGTH, { flex: 1, minWidth: 180 }),
+          textColumn<MenuDtl>("경로(URL)", "menuUrl", URL_MAX_LENGTH, {
+            flex: 1,
+            minWidth: 180,
+            // 핵심 화면 소메뉴는 경로를 바꿀 수 없다 (D-029)
+            editable: (p: EditableCallbackParams<DtlRow>) =>
+              editableFor<MenuDtl>()(p) && !isCoreDtlRow(p.data),
+          }),
           sortOrderColumn<MenuDtl>(),
-          usageColumn<MenuDtl>(),
+          {
+            ...usageColumn<MenuDtl>(),
+            // 핵심 화면 소메뉴는 미사용으로 바꿀 수 없다 (D-029)
+            editable: (p: EditableCallbackParams<DtlRow>) =>
+              editableFor<MenuDtl>()(p) && !isCoreDtlRow(p.data),
+          },
         ],
         readOnly,
       ),
-    [readOnly],
+    [readOnly, isCoreDtlRow],
   );
 
   const masterRowClassRules = useMemo(
@@ -240,6 +283,9 @@ export default function MenusPage() {
       if (r._status === "삭제" && menuDtl.some((d) => d.menuCd === r.menuCd)) {
         issues.push({ rowId: r._rowId, message: MENU_HAS_DTL });
       }
+      if (r._status === "수정" && !r.useYn && hasCoreDtl(r.menuCd)) {
+        issues.push({ rowId: r._rowId, message: CORE_MST_UNUSED });
+      }
     }
     if (issues.length > 0) {
       master.setErrorRowIds(new Set(issues.map((i) => i.rowId)));
@@ -306,7 +352,7 @@ export default function MenusPage() {
       type: "info",
       text: `저장했습니다. (신규 ${added}건, 수정 ${modified}건, 삭제 ${deleted}건)`,
     });
-  }, [master, detail, menuMst, menuDtl, setMenuMst, selectedRowId]);
+  }, [master, detail, menuMst, menuDtl, setMenuMst, selectedRowId, hasCoreDtl]);
 
   // ---------- 아래 grid 행 추가·삭제·저장 ----------
   const handleDetailAdd = useCallback(() => {
@@ -326,10 +372,14 @@ export default function MenusPage() {
       setDetailMessage({ type: "error", text: "삭제할 행을 선택하세요." });
       return;
     }
+    if (selected._status !== "신규" && isCoreDtlRow(selected)) {
+      setDetailMessage({ type: "error", text: CORE_DTL_DELETE });
+      return;
+    }
     detail.markDeleted(selected._rowId);
     setDetailMessage(null);
     detail.setErrorRowIds(new Set());
-  }, [detail]);
+  }, [detail, isCoreDtlRow]);
 
   const handleDetailSave = useCallback(() => {
     const api = detailRef.current?.api;
@@ -380,6 +430,17 @@ export default function MenusPage() {
         issues.push({ rowId: r._rowId, message: `경로(URL)는 최대 ${URL_MAX_LENGTH}자입니다.` });
       if ((urlCount.get(u) ?? 0) > 1 || otherUrls.has(u))
         issues.push({ rowId: r._rowId, message: `경로(URL) "${u}"가 중복됩니다.` });
+    }
+
+    // 핵심 화면 보호 (D-029)
+    for (const r of rows) {
+      if (r._status === "신규" || !isCoreDtlRow(r)) continue;
+      const saved = menuDtl.find((d) => d.menuCd === menuCd && d.menuDtlCd === r.menuDtlCd);
+      if (r._status === "삭제") issues.push({ rowId: r._rowId, message: CORE_DTL_DELETE });
+      if (r._status === "수정" && saved && trimText(r.menuUrl) !== saved.menuUrl)
+        issues.push({ rowId: r._rowId, message: CORE_DTL_URL });
+      if (r._status === "수정" && !r.useYn)
+        issues.push({ rowId: r._rowId, message: CORE_DTL_UNUSED });
     }
 
     if (issues.length > 0) {
@@ -448,7 +509,7 @@ export default function MenusPage() {
       type: "info",
       text: `저장했습니다. (신규 ${added}건, 수정 ${modified}건, 삭제 ${deleted}건)`,
     });
-  }, [detail, selectedMst, menuDtl, setMenuDtl, menuUserRole, setMenuUserRole]);
+  }, [detail, selectedMst, menuDtl, setMenuDtl, menuUserRole, setMenuUserRole, isCoreDtlRow]);
 
   return (
     <>
