@@ -4,6 +4,10 @@
 
 | ID | 날짜 | 결정 | 이유 | 결정자 |
 |---|---|---|---|---|
+| D-020 | 2026-12-03 | 샘플 데이터: 기존 코드그룹 4건 → cd_mst, 상세코드 18건 → cd_dtl. 부서 코드 10건은 제외 | 총괄 PM 선택 | 총괄 PM |
+| D-019 | 2026-12-03 | 1-grid 화면을 사용자 관리(user_mst)로 변경. 관리자만 사용, 사용자 추가는 회원가입으로만. 2-grid 화면 이름은 "코드 관리" | 총괄 PM 선택 | 총괄 PM |
+| D-018 | 2026-12-03 | 컬럼 이름을 약어로 통일 (cd, cd_nm, dtl_cd, sort_ord, use_yn, rmk, reg_dt, upd_dt, user_nm, pwd_hash, role_cd) | 총괄 PM 승인 | 총괄 PM |
+| D-017 | 2026-12-03 | 테이블 변경: users → user_mst, common_code → cd_mst, cd_dtl 신규, code_group·code_detail 삭제. 2-grid는 cd_mst-cd_dtl 구조 | 총괄 PM 지시 | 총괄 PM |
 | D-016 | 2026-12-02 | DB 연결 기술: pg(node-postgres) + SQL 직접 작성, 비밀번호는 Node 내장 scrypt, 로그인 유지는 서명 쿠키(8시간). 개발용 관리자 admin@example.com | 추가 라이브러리 최소화, 기본 템플릿 구조 단순화 (개발 PM 결정, 비용 없음) | 개발 PM |
 | D-015 | 2026-12-02 | 화면 디자인에 Hallmark을 적용하지 않고 현재 목업 디자인으로 진행 | 업무용 grid 화면에 맞지 않음 | 총괄 PM |
 | D-014 | 2026-12-02 | 저장하지 않은 변경이 있을 때 다른 화면 이동·로그아웃 시 확인 창 표시 | 실수로 변경 내용을 잃지 않도록 | 총괄 PM |

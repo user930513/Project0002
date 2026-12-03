@@ -41,7 +41,7 @@ PostgreSQL (basetemplate)
 - **로그인 확인:**
   - API: 로그인 관련 API를 뺀 모든 API는 로그인하지 않았으면 401을 돌려줍니다.
   - 화면: 공통 레이아웃 화면은 로그인하지 않았으면 `/login`으로 보냅니다.
-- **권한:** `role`(ADMIN/USER)을 쿠키와 화면 헤더에 표시만 합니다. 권한별 차이는 두지 않습니다(R-018).
+- **권한:** `role_cd`(ADMIN/USER)를 쿠키와 화면 헤더에 표시합니다. 권한별 차이는 사용자 관리 화면이 관리자 전용인 것 하나뿐입니다(R-019).
 - **첫 관리자 계정:** `04_development/db/setup.sh`가 개발용 관리자 `admin@example.com`을 만듭니다. 비밀번호는 환경변수 `ADMIN_PASSWORD`(기본값 `admin1234`, 로컬 개발 전용)입니다. 이미 있으면 건너뜁니다.
 
 ## 4. 결정 범위
@@ -59,12 +59,15 @@ PostgreSQL (basetemplate)
 | POST | `/api/auth/signup` | 회원가입 |
 | GET | `/api/auth/me` | 현재 사용자 (이름, 이메일, 권한) |
 | POST | `/api/auth/password` | 비밀번호 변경 |
-| GET | `/api/common-codes?keyword=&useYn=` | 공통코드 조회 |
-| POST | `/api/common-codes/save` | 공통코드 일괄 저장 `{ created:[], updated:[], deleted:[] }` |
-| GET | `/api/code-groups?keyword=` | 코드그룹 조회 |
-| POST | `/api/code-groups/save` | 코드그룹 일괄 저장 |
-| GET | `/api/code-groups/{groupCode}/details` | 상세코드 조회 |
-| POST | `/api/code-groups/{groupCode}/details/save` | 상세코드 일괄 저장 |
+| GET | `/api/users?keyword=&roleCd=` | 사용자 조회 (관리자만) |
+| POST | `/api/users/save` | 사용자 일괄 저장 `{ updated:[], deleted:[] }` (관리자만, 추가 없음) |
+| GET | `/api/codes?keyword=` | 코드(cd_mst) 조회 |
+| POST | `/api/codes/save` | 코드 일괄 저장 `{ created:[], updated:[], deleted:[] }` |
+| GET | `/api/codes/{cd}/details` | 상세코드(cd_dtl) 조회 |
+| POST | `/api/codes/{cd}/details/save` | 상세코드 일괄 저장 |
+
+- **관리자 전용 API** (`/api/users/**`): 쿠키의 권한이 아니라 매번 DB(`user_mst.role_cd`)에서 권한을 확인합니다. 관리자가 아니면 403을 돌려줍니다.
+- 본인 계정 삭제와 본인 권한 변경은 서버에서도 거절합니다.
 
 - **일괄 저장:** 한 번의 저장은 하나의 트랜잭션입니다. 하나라도 실패하면 전부 되돌리고, 오류가 난 행을 알려줍니다.
 - **검증:** 화면과 같은 검증(필수값, 길이, 중복, 정렬순서 숫자)을 서버에서도 다시 합니다.
