@@ -27,20 +27,20 @@ export const POST = withUser(async (request, user) => {
     });
   if (errors.length > 0) return errorJson(400, "입력값을 확인하세요.", errors);
 
-  const { rows } = await getPool().query<{ password_hash: string }>(
-    "SELECT password_hash FROM users WHERE id = $1",
-    [user.id],
+  const { rows } = await getPool().query<{ pwd_hash: string }>(
+    "SELECT pwd_hash FROM user_mst WHERE user_id = $1",
+    [user.userId],
   );
   if (!rows[0]) return errorJson(401, UNAUTHORIZED_MESSAGE);
-  if (!(await verifyPassword(currentPassword, rows[0].password_hash))) {
+  if (!(await verifyPassword(currentPassword, rows[0].pwd_hash))) {
     return errorJson(400, "입력값을 확인하세요.", [
       { field: "currentPassword", message: "현재 비밀번호가 일치하지 않습니다." },
     ]);
   }
 
-  await getPool().query("UPDATE users SET password_hash = $1, updated_at = now() WHERE id = $2", [
+  await getPool().query("UPDATE user_mst SET pwd_hash = $1, upd_dt = now() WHERE user_id = $2", [
     await hashPassword(newPassword),
-    user.id,
+    user.userId,
   ]);
   return Response.json({ message: "비밀번호를 변경했습니다." });
 });

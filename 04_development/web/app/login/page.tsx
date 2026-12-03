@@ -35,9 +35,9 @@ export default function LoginPage() {
         body: { email, password },
         redirectOn401: false,
       });
-      // 화면 상태는 다른 화면에 다녀와도 남으므로(Next.js Activity) 로그아웃 뒤 비밀번호가 남지 않게 지운다
       setPassword("");
-      router.push("/common-codes");
+      // 로그인하면 모든 사용자에게 공통인 코드 관리로 보낸다 (screen-design.md 2장)
+      router.push("/codes");
     } catch (err) {
       // 401: "이메일 또는 비밀번호가 올바르지 않습니다." (서버 문구)
       const fe = fieldErrors(err);

@@ -11,6 +11,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // "/" 는 /common-codes 로 보내므로 함께 막는다
-  matcher: ["/", "/common-codes/:path*", "/code-groups/:path*", "/account/:path*"],
+  // "/" 는 /codes 로 보내므로 함께 막는다
+  matcher: ["/", "/users/:path*", "/codes/:path*", "/account/:path*"],
 };

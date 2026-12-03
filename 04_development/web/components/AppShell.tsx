@@ -7,15 +7,23 @@ import styles from "./AppShell.module.css";
 import { apiRequest, setUnauthorizedHandler } from "@/lib/api";
 import type { CurrentUser } from "@/lib/types";
 
+/** 좌측 메뉴. 사용자 관리는 관리자에게만 표시한다 (screen-design.md 3장) */
 const MENUS = [
-  { href: "/common-codes", label: "공통코드 관리" },
-  { href: "/code-groups", label: "코드그룹 관리" },
+  { href: "/users", label: "사용자 관리", adminOnly: true },
+  { href: "/codes", label: "코드 관리", adminOnly: false },
 ];
 
 const UNSAVED_MOVE_CONFIRM = "저장하지 않은 변경 사항이 있습니다. 이동할까요?";
 
 /** 화면(본문)이 "저장하지 않은 변경이 있음"을 공통 레이아웃에 알리는 통로 */
 const UnsavedChangesContext = createContext<(hasChanges: boolean) => void>(() => {});
+
+/** 현재 사용자 (GET /api/auth/me 결과). 공통 레이아웃 안의 화면에서 쓴다 */
+const CurrentUserContext = createContext<CurrentUser | null>(null);
+
+export function useCurrentUser(): CurrentUser | null {
+  return useContext(CurrentUserContext);
+}
 
 /**
  * 저장하지 않은 변경이 있는 동안 메뉴·헤더 링크 이동과 로그아웃 전에 확인하도록 알린다
@@ -94,26 +102,23 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     } catch {
       // 로그아웃 요청이 실패해도 로그인 화면으로 보낸다
     }
-    // 화면 상태는 다시 로그인해도 남을 수 있으므로(Next.js Activity) 이전 사용자를 지운다
     setCurrentUser(null);
     router.push("/login");
   }
 
-  const roleLabel = currentUser.role === "ADMIN" ? "관리자" : "일반";
+  const isAdmin = currentUser.roleCd === "ADMIN";
+  const roleLabel = isAdmin ? "관리자" : "일반";
+  const menus = MENUS.filter((m) => !m.adminOnly || isAdmin);
 
   return (
     <div className={styles.shell}>
       <header className={styles.header}>
-        <Link
-          href="/common-codes"
-          className={styles.systemName}
-          onClickCapture={guardLink("/common-codes")}
-        >
+        <Link href="/codes" className={styles.systemName} onClickCapture={guardLink("/codes")}>
           기본 템플릿
         </Link>
         <div className={styles.userArea}>
           <span className={styles.userName}>
-            {currentUser.name}({roleLabel})
+            {currentUser.userNm}({roleLabel})
           </span>
           <Link
             href="/account/password"
@@ -130,7 +135,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <div className={styles.body}>
         <nav className={styles.sidebar} aria-label="메뉴">
           <ul className={styles.menu}>
-            {MENUS.map((m) => (
+            {menus.map((m) => (
               <li key={m.href}>
                 <Link
                   href={m.href}
@@ -145,7 +150,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </ul>
         </nav>
         <main className={styles.content}>
-          <UnsavedChangesContext.Provider value={setHasChanges}>{children}</UnsavedChangesContext.Provider>
+          <CurrentUserContext.Provider value={currentUser}>
+            <UnsavedChangesContext.Provider value={setHasChanges}>{children}</UnsavedChangesContext.Provider>
+          </CurrentUserContext.Provider>
         </main>
       </div>
     </div>
