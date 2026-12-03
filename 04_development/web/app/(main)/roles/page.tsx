@@ -40,10 +40,8 @@ import {
 import {
   ROLE_IN_USE,
   ROLE_IS_MINE,
-  ROLE_LVL_MIN,
   SELF_ROLE_LVL_CHANGE,
   SELF_ROLE_UNUSED,
-  TOP_ROLE_LEVEL,
   roleLvlIssue,
 } from "@/lib/permissionRules";
 import type { RoleMst, RoleMstWithCount, SaveResult } from "@/lib/types";
@@ -137,7 +135,8 @@ export default function RolesPage() {
             field: "roleLvl",
             width: 90,
             cellEditor: "agNumberCellEditor",
-            cellEditorParams: { precision: 0, min: ROLE_LVL_MIN, max: TOP_ROLE_LEVEL },
+            // 소수·범위 밖 값을 편집기가 자르거나 되돌리지 않게 precision·min·max 를 두지 않는다.
+            // 입력한 값을 그대로 두고 저장할 때 오류로 표시한다 (SCR-007, D-031)
             cellDataType: "number",
             type: "rightAligned",
             // 본인 그룹의 롤은 레벨을 바꿀 수 없다 (D-028)

@@ -1,7 +1,13 @@
 import type { PoolClient } from "pg";
 import type { SaveRowError } from "../codeRules";
 import type { GroupMenuPerm } from "../types";
-import { GROUP_ADMIN_URL, SAVE_NEEDS_READ, SELF_GRP_ADMIN_SAVE } from "../permissionRules";
+import {
+  GROUP_ADMIN_URL,
+  SAVE_NEEDS_READ,
+  SELF_GRP_ADMIN_SAVE,
+  TOP_LEVEL_SAVE_REJECTED,
+  TOP_ROLE_LEVEL,
+} from "../permissionRules";
 import { ValidationFailed, VALIDATION_FAILED_MESSAGE, isObject } from "./codeSave";
 import { getPool, withTransaction } from "./db";
 import { BAD_REQUEST_MESSAGE, errorJson } from "./http";
@@ -15,6 +21,7 @@ import type { SessionUser } from "./session";
  * - 한 번의 저장은 트랜잭션 하나.
  * - 저장 권한은 조회 권한이 있을 때만 (DB CHECK 와 같음)
  * - 본인 보호: 본인 그룹의 그룹 관리(/groups) 저장 권한은 끌 수 없다 (D-028). 본인 그룹은 DB 의 현재 값으로 판단
+ * - 그룹의 롤이 최고 레벨이면 저장을 거절한다 (400, D-031). 화면은 잠그고 [저장]을 숨긴다 (SCR-006)
  */
 
 export const GRP_NOT_FOUND_MESSAGE = "그룹을 찾을 수 없습니다. 다시 조회하세요.";
@@ -61,8 +68,16 @@ export async function saveGroupMenus(
 
   try {
     const count = await withTransaction(async (client: PoolClient) => {
-      const g = await client.query("SELECT 1 FROM user_grp WHERE grp_cd = $1 FOR SHARE", [grpCd]);
+      // 그룹과 그 롤을 잠가 저장하는 동안 롤·레벨이 바뀌지 않게 한다 (user_grp.role_cd 는 NOT NULL)
+      const g = await client.query<{ role_lvl: number }>(
+        `SELECT r.role_lvl
+         FROM user_grp g JOIN role_mst r ON r.role_cd = g.role_cd
+         WHERE g.grp_cd = $1
+         FOR SHARE OF g, r`,
+        [grpCd],
+      );
       if (g.rowCount === 0) throw new ValidationFailed(404, GRP_NOT_FOUND_MESSAGE, []);
+      if (Number(g.rows[0].role_lvl) === TOP_ROLE_LEVEL) throw new ValidationFailed(400, TOP_LEVEL_SAVE_REJECTED, []);
       const mine = await loadMyGroupForSave(client, me.userId);
 
       const dtls = new Map(
