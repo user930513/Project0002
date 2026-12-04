@@ -36,6 +36,7 @@ type DtlRow = EditRow<CdDtl>;
 
 const UNSAVED_MOVE_CONFIRM = "저장하지 않은 변경 사항이 있습니다. 이동할까요?";
 const UNSAVED_SEARCH_CONFIRM = "저장하지 않은 변경 사항이 있습니다. 다시 조회할까요?";
+const CD_VAL_MAX_LENGTH = 100;
 const CD_HAS_DTL = "상세코드가 남아 있는 코드는 삭제할 수 없습니다. 상세코드를 먼저 삭제하세요.";
 
 function emptyMst(): CdMst {
@@ -47,6 +48,7 @@ function emptyDtl(): CdDtl {
     cd: "",
     dtlCd: "",
     dtlCdNm: "",
+    cdVal: "",
     sortOrd: 0,
     useYn: true,
     rmk: "",
@@ -120,6 +122,8 @@ export default function CodesPage() {
             editable: editableFor<CdDtl>("dtlCd"),
           }),
           textColumn<CdDtl>("상세코드명", "dtlCdNm", 100, { flex: 1, minWidth: 180 }),
+          // 코드값: 선택, 최대 100자. 시스템 설정값 등에 쓴다 (D-032)
+          textColumn<CdDtl>("코드값", "cdVal", CD_VAL_MAX_LENGTH, { width: 140 }),
           sortOrderColumn<CdDtl>(),
           usageColumn<CdDtl>(),
           textColumn<CdDtl>("비고", "rmk", 500, { flex: 1.5, minWidth: 200 }),
@@ -355,6 +359,11 @@ export default function CodesPage() {
       hasSortOrder: true,
       existingKeys,
     });
+    for (const r of rows) {
+      if (r._status !== "삭제" && r._status !== "" && (r.cdVal ?? "").length > CD_VAL_MAX_LENGTH) {
+        issues.push({ rowId: r._rowId, message: `코드값은 최대 ${CD_VAL_MAX_LENGTH}자입니다.` });
+      }
+    }
     if (issues.length > 0) {
       detail.setErrorRowIds(new Set(issues.map((i) => i.rowId)));
       setDetailMessage({
@@ -389,6 +398,7 @@ export default function CodesPage() {
         cd,
         dtlCd: trimText(r.dtlCd),
         dtlCdNm: trimText(r.dtlCdNm),
+        cdVal: r.cdVal ?? "",
         rmk: r.rmk ?? "",
         updDt: now,
         regDt: r._status === "신규" ? now : r.regDt,

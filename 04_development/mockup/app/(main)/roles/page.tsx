@@ -17,6 +17,7 @@ import {
   getRowIdOf,
   gridLocaleText,
   gridTheme,
+  integerColumn,
   readOnlyColumns,
   sortOrderColumn,
   statusColumn,
@@ -88,20 +89,14 @@ export default function RolesPage() {
             editable: editableFor<RoleMst>("roleCd"),
           }),
           textColumn<RoleMst>("롤명", "roleNm", 100, { flex: 1, minWidth: 160 }),
-          {
-            headerName: "레벨",
-            field: "roleLvl",
+          integerColumn<RoleMst>("레벨", "roleLvl", {
             width: 90,
-            cellEditor: "agNumberCellEditor",
-            // 소수·범위 밖 값을 편집기가 자르거나 되돌리지 않게 precision·min·max 를 두지 않는다.
-            // 입력한 값을 그대로 두고 저장할 때 오류로 표시한다 (SCR-007, D-031)
-            cellDataType: "number",
-            type: "rightAligned",
+            // 숫자만 입력된다(R-030). 범위 밖 값은 편집기가 고치지 않고 저장할 때 오류로 표시한다 (SCR-007, D-031)
             // 본인 그룹의 롤은 레벨을 바꿀 수 없다 (D-028)
             editable: (p: EditableCallbackParams<Row>) =>
               editableFor<RoleMst>()(p) &&
               !(p.data?._status !== "신규" && p.data?.roleCd === myRoleCd),
-          },
+          }),
           sortOrderColumn<RoleMst>(),
           {
             ...usageColumn<RoleMst>(),

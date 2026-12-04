@@ -90,12 +90,14 @@ function emptyPerm(): PermLine {
   };
 }
 
-function filterGrp(data: UserGrp[], keyword: string): UserGrp[] {
+/** roleFilter: "ALL" 또는 롤코드 */
+function filterGrp(data: UserGrp[], keyword: string, roleFilter: string): UserGrp[] {
   const kw = keyword.trim().toLowerCase();
-  if (!kw) return data;
-  return data.filter(
-    (g) => g.grpCd.toLowerCase().includes(kw) || g.grpNm.toLowerCase().includes(kw),
-  );
+  return data.filter((g) => {
+    if (roleFilter !== "ALL" && g.roleCd !== roleFilter) return false;
+    if (!kw) return true;
+    return g.grpCd.toLowerCase().includes(kw) || g.grpNm.toLowerCase().includes(kw);
+  });
 }
 
 const defaultColDef: ColDef = { resizable: true, sortable: true, suppressMovable: true };
@@ -121,11 +123,20 @@ export default function GroupsPage() {
   } = useMockStore();
   const readOnly = !useScreenPermission().save;
   const myGrpCd = currentUser?.grpCd ?? null;
+  /** 롤 목록 (정렬순서). 검색 조건 콤보에는 미사용 롤도 나온다 (R-031) */
+  const sortedRoles = useMemo(
+    () =>
+      [...roles].sort(
+        (a, b) => (a.sortOrd ?? 0) - (b.sortOrd ?? 0) || a.roleCd.localeCompare(b.roleCd),
+      ),
+    [roles],
+  );
 
   const masterRef = useRef<AgGridReact<MstRow>>(null);
   const detailRef = useRef<AgGridReact<PermRow>>(null);
 
   const [keyword, setKeyword] = useState("");
+  const [roleFilter, setRoleFilter] = useState("ALL");
   const [masterMessage, setMasterMessage] = useState<GridMessage | null>(null);
   const [detailMessage, setDetailMessage] = useState<GridMessage | null>(null);
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
@@ -192,9 +203,7 @@ export default function GroupsPage() {
   const masterColumns = useMemo<ColDef<MstRow>[]>(() => {
     const roleName = (p: ValueFormatterParams) =>
       roles.find((r) => r.roleCd === p.value)?.roleNm ?? (p.value as string) ?? "";
-    const activeRoles = [...roles]
-      .filter((r) => r.useYn)
-      .sort((a, b) => (a.sortOrd ?? 0) - (b.sortOrd ?? 0) || a.roleCd.localeCompare(b.roleCd));
+    const activeRoles = sortedRoles.filter((r) => r.useYn);
     return readOnlyColumns<UserGrp>(
       [
         statusColumn<UserGrp>(),
@@ -226,7 +235,7 @@ export default function GroupsPage() {
       ],
       readOnly,
     );
-  }, [roles, myGrpCd, readOnly]);
+  }, [roles, sortedRoles, myGrpCd, readOnly]);
 
   const detailColumns = useMemo<ColDef<PermRow>[]>(() => {
     const checkEditable = !readOnly && !selectedIsTopLevel;
@@ -296,12 +305,12 @@ export default function GroupsPage() {
     if ((master.hasChanges || detail.hasChanges) && !window.confirm(UNSAVED_SEARCH_CONFIRM)) {
       return;
     }
-    master.load(filterGrp(groups, keyword));
+    master.load(filterGrp(groups, keyword, roleFilter));
     detail.load([]);
     setSelectedRowId(null);
     setMasterMessage(null);
     setDetailMessage(null);
-  }, [master, detail, groups, keyword]);
+  }, [master, detail, groups, keyword, roleFilter]);
 
   /** 저장된 그룹을 삭제할 수 없는 이유 (없으면 null) */
   const deleteBlockedReason = useCallback(
@@ -569,6 +578,22 @@ export default function GroupsPage() {
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
         />
+        <label className={styles.searchLabel} htmlFor="roleFilter">
+          롤
+        </label>
+        <select
+          id="roleFilter"
+          className={styles.searchSelect}
+          value={roleFilter}
+          onChange={(e) => setRoleFilter(e.target.value)}
+        >
+          <option value="ALL">전체</option>
+          {sortedRoles.map((r) => (
+            <option key={r.roleCd} value={r.roleCd}>
+              {r.roleNm}
+            </option>
+          ))}
+        </select>
         <span className={styles.spacer} />
         <button type="submit" className={styles.primaryButton}>
           조회
