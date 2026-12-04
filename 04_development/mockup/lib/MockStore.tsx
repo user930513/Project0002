@@ -54,6 +54,7 @@ interface MockStoreValue {
    * - 잠긴 계정은 비밀번호가 맞아도 "locked", 실패 횟수를 더 올리지 않는다
    * - 비밀번호가 맞으면 실패 횟수를 0으로 되돌리고 로그인한다
    * - 틀리면 실패 횟수를 1 올리고, 허용 횟수(SYS_CONFIG/LOGIN_FAIL_LIMIT)에 이르면 잠그고 "locked"
+   * - 로그인 시도로 바뀌는 실패 횟수·잠금은 수정일시(updDt)를 바꾸지 않는다 (D-034)
    */
   login: (loginId: string, password: string) => LoginResult;
   logout: () => void;
@@ -103,11 +104,11 @@ export function MockStoreProvider({ children }: { children: React.ReactNode }) {
         return "ok";
       }
       const loginFailCnt = target.loginFailCnt + 1;
-      const lockYn = loginFailCnt >= getLoginFailLimit(cdDtl);
+      const lockYn = loginFailCnt >= getLoginFailLimit(cdMst, cdDtl);
       setUsers(users.map((u) => (u.userId === target.userId ? { ...u, loginFailCnt, lockYn } : u)));
       return lockYn ? "locked" : "fail";
     },
-    [users, cdDtl],
+    [users, cdMst, cdDtl],
   );
   const logout = useCallback(() => setCurrentUserId(null), []);
 

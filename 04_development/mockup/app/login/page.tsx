@@ -58,13 +58,13 @@ export default function LoginPage() {
               <ul className={styles.noteList}>
                 <li>admin / admin1234 홍길동 (관리자 그룹)</li>
                 <li>
-                  kim / user1234 김철수 (기본 그룹): 비밀번호 변경일이 13개월 전이라 변경 안내가
+                  kim01 / user1234 김철수 (기본 그룹): 비밀번호 변경일이 13개월 전이라 변경 안내가
                   나옵니다
                 </li>
                 <li>
-                  lee / user1234 이영희 (기본 그룹): 잠긴 상태(실패 5회)라 로그인되지 않습니다
+                  lee01 / user1234 이영희 (기본 그룹): 잠긴 상태(실패 5회)라 로그인되지 않습니다
                 </li>
-                <li>park / user1234 박민수 (조회 그룹)</li>
+                <li>park01 / user1234 박민수 (조회 그룹)</li>
               </ul>
             </div>
             {result && (

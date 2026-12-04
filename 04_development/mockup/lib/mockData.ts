@@ -53,19 +53,20 @@ export const DEFAULT_GRP_CD = "DEFAULT";
 /**
  * user_mst 가짜 데이터: 관리자 1명 + 일반 사용자 3명.
  * 홍길동은 ADMIN_GRP, 일반 사용자는 DEFAULT. park 은 목업 확인용 VIEWER 그룹 (T-006)
+ * 아이디는 아이디 규칙(4~20자)에 맞게 kim01·lee01·park01 (D-034)
  * 목업 확인용 상태 (T-010): lee 는 잠긴 상태(실패 5회), kim 은 비밀번호 변경일이 13개월 전(변경 안내 확인용)
  */
 export const initialUsers: UserMst[] = [
   user(ADMIN_USER_ID, "admin", "admin@example.com", "admin1234", "홍길동", "ADMIN_GRP"),
-  user(2, "kim", "kim@example.com", "user1234", "김철수", DEFAULT_GRP_CD, {
+  user(2, "kim01", "kim@example.com", "user1234", "김철수", DEFAULT_GRP_CD, {
     pwdChgDt: monthsAgo(13),
   }),
-  user(3, "lee", "lee@example.com", "user1234", "이영희", DEFAULT_GRP_CD, {
+  user(3, "lee01", "lee@example.com", "user1234", "이영희", DEFAULT_GRP_CD, {
     updDt: T2,
     loginFailCnt: 5,
     lockYn: true,
   }),
-  user(4, "park", "park@example.com", "user1234", "박민수", "VIEWER"),
+  user(4, "park01", "park@example.com", "user1234", "박민수", "VIEWER"),
 ];
 
 // ---------- 권한 기초 데이터 (data-model.md "권한 기초 데이터", D-026) ----------

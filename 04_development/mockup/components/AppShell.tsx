@@ -34,7 +34,7 @@ export function useUnsavedChangesGuard(hasChanges: boolean) {
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { currentUser, logout, groups, cdDtl } = useMockStore();
+  const { currentUser, logout, groups, cdMst, cdDtl } = useMockStore();
   const { tree, firstPath } = useMenuTree();
   const permission = useScreenPermission();
   const isMenuPath = !NON_MENU_PATHS.includes(pathname);
@@ -87,7 +87,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   const grpNm = groups.find((g) => g.grpCd === currentUser.grpCd)?.grpNm;
   // 비밀번호 변경 주기 안내 (R-029): 주기는 코드 관리의 SYS_CONFIG/PWD_CHG_CYCLE 값
-  const pwdChgCycle = getPwdChgCycle(cdDtl);
+  const pwdChgCycle = getPwdChgCycle(cdMst, cdDtl);
   const pwdChangeDue = isPwdChangeDue(currentUser, pwdChgCycle);
   const currentMenuCd = tree.find((t) => t.items.some((d) => d.menuUrl === pathname))?.mst.menuCd;
   const isOpen = (menuCd: string) => toggled[menuCd] ?? menuCd === currentMenuCd;
