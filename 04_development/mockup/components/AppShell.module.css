@@ -1,0 +1,140 @@
+.shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.header {
+  height: var(--header-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  background: #1f2d3d;
+  color: #fff;
+}
+
+.systemName {
+  font-size: 17px;
+  font-weight: 700;
+  color: #fff;
+  text-decoration: none;
+}
+
+.userArea {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.userName {
+  margin-right: 4px;
+}
+
+.headerButton {
+  height: 30px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 4px;
+  background: transparent;
+  color: #fff;
+  font-size: 13px;
+  font-family: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.headerButton:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.body {
+  flex: 1;
+  display: flex;
+}
+
+.sidebar {
+  width: var(--sidebar-width);
+  flex-shrink: 0;
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border);
+  padding: 12px 0;
+}
+
+.menu {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.subMenu {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0;
+}
+
+.menuGroup {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border: none;
+  background: transparent;
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menuGroup:hover {
+  background: #eef2f7;
+}
+
+.menuArrow {
+  width: 12px;
+  font-size: 10px;
+  color: var(--color-muted);
+}
+
+.menuLink {
+  display: block;
+  padding: 9px 20px 9px 34px;
+  color: var(--color-text);
+  text-decoration: none;
+  border-left: 3px solid transparent;
+}
+
+.menuLink:hover {
+  background: #eef2f7;
+}
+
+.menuLinkActive {
+  composes: menuLink;
+  background: #e3ecfa;
+  border-left-color: var(--color-primary);
+  color: var(--color-primary);
+  font-weight: 700;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  padding: 20px 24px;
+}
+
+/* 비밀번호 변경 주기 안내 (R-029): 본문 위 */
+.pwdNotice {
+  margin-bottom: 16px;
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  border: 1px solid #f0d27a;
+  border-radius: 4px;
+  padding: 8px 12px;
+  font-size: 13px;
+}

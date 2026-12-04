@@ -1,0 +1,11 @@
+.title {
+  margin: 0 0 16px;
+  font-size: 20px;
+}
+
+/* 쓸 수 있는 화면이 없을 때 본문 안내 (screen-design.md 2장) */
+.notice {
+  margin: 40px 0;
+  color: var(--color-muted);
+  text-align: center;
+}

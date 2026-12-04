@@ -1,0 +1,62 @@
+:root {
+  --color-bg: #f4f6f9;
+  --color-surface: #ffffff;
+  --color-border: #d7dce3;
+  --color-text: #1f2933;
+  --color-muted: #616e7c;
+  --color-primary: #1f5fbf;
+  --color-primary-dark: #174a96;
+  --color-danger: #c62828;
+  --color-warning-bg: #fff4d6;
+  --color-warning-text: #7a5300;
+  --header-height: 52px;
+  --sidebar-width: 200px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family:
+    "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+  font-size: 14px;
+  min-width: 1280px;
+}
+
+a {
+  color: var(--color-primary);
+}
+
+/* AG Grid 셀·행 상태 표시 (grid 가 만드는 DOM 이라 전역 클래스로 둔다) */
+.ag-cell.status-new {
+  color: #1b7f3b;
+  font-weight: 600;
+}
+
+.ag-cell.status-modified {
+  color: #1f5fbf;
+  font-weight: 600;
+}
+
+.ag-cell.status-deleted {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.ag-row.row-deleted .ag-cell:not(.status-deleted) {
+  color: #9aa5b1;
+  text-decoration: line-through;
+}
+
+.ag-row.row-error {
+  background-color: #fde8e8 !important;
+}

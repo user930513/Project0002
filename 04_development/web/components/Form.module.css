@@ -1,0 +1,131 @@
+/* 단독 화면(로그인·회원가입) */
+.page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.center {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 16px;
+}
+
+.card {
+  width: 400px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 32px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+.systemName {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--color-muted);
+  text-align: center;
+}
+
+.title {
+  margin: 0 0 24px;
+  font-size: 22px;
+  text-align: center;
+}
+
+/* 공통 레이아웃 안의 폼(비밀번호 변경) */
+.panel {
+  width: 440px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 24px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.input {
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font-size: 14px;
+  font-family: inherit;
+}
+
+.input:focus {
+  outline: 2px solid rgba(31, 95, 191, 0.3);
+  border-color: var(--color-primary);
+}
+
+.inputError {
+  border-color: var(--color-danger);
+}
+
+.fieldHint {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.fieldError {
+  color: var(--color-danger);
+  font-size: 12px;
+}
+
+.formError {
+  background: #fde8e8;
+  color: var(--color-danger);
+  border: 1px solid #f5c2c2;
+  border-radius: 4px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.formSuccess {
+  background: #e6f4ea;
+  color: #1b5e20;
+  border: 1px solid #b7dfc2;
+  border-radius: 4px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.submit {
+  height: 40px;
+  margin-top: 6px;
+  border: none;
+  border-radius: 4px;
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.submit:hover {
+  background: var(--color-primary-dark);
+}
+
+.links {
+  margin-top: 18px;
+  text-align: center;
+  font-size: 13px;
+}
