@@ -78,6 +78,7 @@ export function useUnsavedChangesGuard(hasChanges: boolean) {
  * - 좌측 메뉴는 DB 의 menu_mst / menu_dtl 에서 조회 권한이 있는 것만 그린다 (GET /api/auth/menus)
  * - 조회 권한이 없는 화면에 주소로 들어오면 조회 권한이 있는 첫 번째 화면으로 보낸다 (없으면 "/" 의 안내)
  * - 화면을 옮길 때마다 메뉴·권한을 DB 에서 다시 읽는다. API 도 요청마다 DB 에서 권한을 확인한다(403)
+ * - 비밀번호 변경 주기가 지났으면 본문 위에 안내를 표시한다 (R-029)
  */
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -252,6 +253,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </ul>
         </nav>
         <main className={styles.content}>
+          {/* 비밀번호 변경 주기 안내 (R-029). 판단과 주기(SYS_CONFIG/PWD_CHG_CYCLE)는 서버가 준 값(GET /api/auth/me) */}
+          {currentUser.pwdChangeDue && (
+            <div className={styles.pwdNotice} role="note">
+              비밀번호를 변경한 지 {currentUser.pwdChgCycle}개월이 지났습니다. 비밀번호를 변경해 주세요.{" "}
+              <Link href="/account/password" onClickCapture={guardLink("/account/password")}>
+                [비밀번호 변경]
+              </Link>
+            </div>
+          )}
           <SessionContext.Provider value={session}>
             <UnsavedChangesContext.Provider value={setHasChanges}>
               {blocked ? null : children}

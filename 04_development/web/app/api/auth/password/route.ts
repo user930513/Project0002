@@ -3,7 +3,10 @@ import { BAD_REQUEST_MESSAGE, UNAUTHORIZED_MESSAGE, errorJson, readJsonObject, w
 import { hashPassword, verifyPassword } from "@/lib/server/password";
 import { PASSWORD_MIN_LENGTH } from "@/lib/validation";
 
-/** POST /api/auth/password 비밀번호 변경. 현재 비밀번호를 확인한 뒤 바꾼다 (SCR-003) */
+/**
+ * POST /api/auth/password 비밀번호 변경. 현재 비밀번호를 확인한 뒤 바꾼다 (SCR-003).
+ * 비밀번호 변경일시(pwd_chg_dt)를 지금으로 기록해 변경 주기 안내가 사라지게 한다 (R-029)
+ */
 export const POST = withUser(async (request, user) => {
   const body = await readJsonObject(request);
   if (!body) return errorJson(400, BAD_REQUEST_MESSAGE);
@@ -38,7 +41,7 @@ export const POST = withUser(async (request, user) => {
     ]);
   }
 
-  await getPool().query("UPDATE user_mst SET pwd_hash = $1, upd_dt = now() WHERE user_id = $2", [
+  await getPool().query("UPDATE user_mst SET pwd_hash = $1, pwd_chg_dt = now(), upd_dt = now() WHERE user_id = $2", [
     await hashPassword(newPassword),
     user.userId,
   ]);

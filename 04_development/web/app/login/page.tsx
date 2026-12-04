@@ -6,14 +6,18 @@ import { useState } from "react";
 import TextField from "@/components/TextField";
 import styles from "@/components/Form.module.css";
 import { ApiError, apiRequest, fieldErrors } from "@/lib/api";
-import { isBlank, isEmail } from "@/lib/validation";
+import { isBlank } from "@/lib/validation";
 
-/** SCR-001 로그인. POST /api/auth/login 으로 이메일·비밀번호를 확인한다. */
+/**
+ * SCR-001 로그인. POST /api/auth/login 으로 아이디·비밀번호를 확인한다.
+ * 실패 횟수·잠금·성공 시 초기화는 서버가 하고, 실패 문구("아이디 또는 비밀번호가 올바르지 않습니다." /
+ * 잠금 문구)는 서버가 돌려준 것을 그대로 보여준다 (R-028).
+ */
 export default function LoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState("");
+  const [loginId, setLoginId] = useState("");
   const [password, setPassword] = useState("");
-  const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
+  const [errors, setErrors] = useState<{ loginId?: string; password?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -21,8 +25,7 @@ export default function LoginPage() {
     e.preventDefault();
     if (submitting) return;
     const next: typeof errors = {};
-    if (isBlank(email)) next.email = "이메일을 입력하세요.";
-    else if (!isEmail(email)) next.email = "이메일 형식이 올바르지 않습니다.";
+    if (isBlank(loginId)) next.loginId = "아이디를 입력하세요.";
     if (isBlank(password)) next.password = "비밀번호를 입력하세요.";
     setErrors(next);
     setFormError(null);
@@ -32,14 +35,14 @@ export default function LoginPage() {
     try {
       await apiRequest("/api/auth/login", {
         method: "POST",
-        body: { email, password },
+        body: { loginId, password },
         redirectOn401: false,
       });
       setPassword("");
       // 로그인하면 "/" 를 거쳐 조회 권한이 있는 첫 번째 화면으로 간다 (screen-design.md 2장)
       router.push("/");
     } catch (err) {
-      // 401: "이메일 또는 비밀번호가 올바르지 않습니다." (서버 문구)
+      // 401: "아이디 또는 비밀번호가 올바르지 않습니다." 또는 잠금 문구 (서버 문구)
       const fe = fieldErrors(err);
       if (Object.keys(fe).length > 0) setErrors(fe);
       else setFormError(err instanceof ApiError ? err.message : String(err));
@@ -61,12 +64,11 @@ export default function LoginPage() {
               </div>
             )}
             <TextField
-              id="email"
-              label="이메일"
-              type="email"
-              value={email}
-              onChange={setEmail}
-              error={errors.email}
+              id="loginId"
+              label="아이디"
+              value={loginId}
+              onChange={setLoginId}
+              error={errors.loginId}
               autoComplete="username"
             />
             <TextField

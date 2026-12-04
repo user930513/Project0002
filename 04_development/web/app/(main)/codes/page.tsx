@@ -8,7 +8,7 @@ import GridSection from "@/components/GridSection";
 import PageTitle from "@/components/PageTitle";
 import styles from "@/components/GridPage.module.css";
 import { apiRequest } from "@/lib/api";
-import { CD_HAS_DTL } from "@/lib/codeRules";
+import { CD_HAS_DTL, CD_VAL_MAX_LENGTH, CD_VAL_TOO_LONG } from "@/lib/codeRules";
 import {
   type EditRow,
   type GridMessage,
@@ -50,6 +50,7 @@ function emptyDtl(): CdDtl {
     cd: "",
     dtlCd: "",
     dtlCdNm: "",
+    cdVal: "",
     sortOrd: 0,
     useYn: true,
     rmk: "",
@@ -153,6 +154,8 @@ export default function CodesPage() {
             editable: editableFor<CdDtl>("dtlCd"),
           }),
           textColumn<CdDtl>("상세코드명", "dtlCdNm", 100, { flex: 1, minWidth: 180 }),
+          // 코드값: 선택, 최대 100자. 시스템 설정값 등에 쓴다 (D-032)
+          textColumn<CdDtl>("코드값", "cdVal", CD_VAL_MAX_LENGTH, { width: 140 }),
           sortOrderColumn<CdDtl>(),
           usageColumn<CdDtl>(),
           textColumn<CdDtl>("비고", "rmk", 500, { flex: 1.5, minWidth: 200 }),
@@ -381,6 +384,11 @@ export default function CodesPage() {
       hasSortOrder: true,
       existingKeys: new Set(),
     });
+    for (const r of rows) {
+      if (r._status !== "삭제" && r._status !== "" && (r.cdVal ?? "").length > CD_VAL_MAX_LENGTH) {
+        issues.push({ rowId: r._rowId, message: CD_VAL_TOO_LONG });
+      }
+    }
     if (issues.length > 0) {
       detail.setErrorRowIds(new Set(issues.map((i) => i.rowId)));
       setDetailMessage({
@@ -394,6 +402,7 @@ export default function CodesPage() {
     const plan = buildSavePlan(rows, "dtlCd", (r) => ({
       dtlCd: trimText(r.dtlCd),
       dtlCdNm: trimText(r.dtlCdNm),
+      cdVal: r.cdVal ?? "",
       sortOrd: r.sortOrd,
       useYn: r.useYn,
       rmk: r.rmk ?? "",
