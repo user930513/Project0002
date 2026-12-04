@@ -1,4 +1,4 @@
-// T-008 Playwright 도우미 (셀렉터는 DOM 확인으로만 정함)
+// T-008/T-012 Playwright 도우미 (셀렉터는 DOM 확인으로만 정함)
 const { chromium } = require('playwright');
 const { BASE } = require('./lib');
 const W = (p, ms = 400) => p.waitForTimeout(ms);
@@ -11,9 +11,9 @@ async function newPage(browser) {
   p.on('dialog', async (d) => { p.dialogs.push(d.message()); if (p.dialogAnswer === 'accept') await d.accept(); else await d.dismiss(); });
   return p;
 }
-async function uiLogin(p, email, pw) {
+async function uiLogin(p, loginId, pw) {
   await p.goto(BASE + '/login');
-  await p.fill('#email', email); await p.fill('#password', pw);
+  await p.fill('#loginId', loginId); await p.fill('#password', pw);
   await p.click('button[type=submit]');
   await p.waitForURL((u) => !u.toString().includes('/login'), { timeout: 15000 });
   await W(p, 800);

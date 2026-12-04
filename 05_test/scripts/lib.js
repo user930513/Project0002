@@ -1,4 +1,4 @@
-// T-008 테스터 공용 도우미: API 호출, psql 조회, 결과 기록
+// T-008/T-012 테스터 공용 도우미: API 호출, psql 조회, 결과 기록 (T-012: 아이디 로그인)
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -38,14 +38,21 @@ async function api(cookie, method, p, body) {
   const sc = res.headers.get('set-cookie');
   return { status: res.status, json, setCookie: sc, location: res.headers.get('location') };
 }
-async function login(email, password) {
-  const r = await api(null, 'POST', '/api/auth/login', { email, password });
-  if (r.status !== 200) throw new Error('login failed ' + email + ' ' + r.status + ' ' + JSON.stringify(r.json));
+async function login(loginId, password) {
+  const r = await api(null, 'POST', '/api/auth/login', { loginId, password });
+  if (r.status !== 200) throw new Error('login failed ' + loginId + ' ' + r.status + ' ' + JSON.stringify(r.json));
   return r.setCookie.split(';')[0];
 }
-async function signup(userNm, email, password) {
-  return api(null, 'POST', '/api/auth/signup', { name: userNm, email, password, passwordConfirm: password });
+// 회원가입 (T-012: 아이디 필수, 이메일 선택)
+async function signup(userNm, loginId, password, email = '') {
+  return api(null, 'POST', '/api/auth/signup', { loginId, name: userNm, email, password, passwordConfirm: password });
 }
+// 로그인 시도만 (실패 응답 확인용)
+async function tryLogin(loginId, password) {
+  return api(null, 'POST', '/api/auth/login', { loginId, password });
+}
+const sleep = (ms) => new Promise((z) => setTimeout(z, ms));
+const uid = (loginId) => Number(psql(`SELECT user_id FROM user_mst WHERE login_id='${loginId}'`));
 
 class Recorder {
   constructor(name) { this.name = name; this.rows = []; }
@@ -66,4 +73,4 @@ class Recorder {
   }
 }
 
-module.exports = { BASE, psql, psqlRaw, reset, api, login, signup, Recorder };
+module.exports = { BASE, REPO, psql, psqlRaw, reset, api, login, signup, tryLogin, sleep, uid, Recorder };
