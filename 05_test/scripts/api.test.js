@@ -1,6 +1,6 @@
-// T-008 API·DB 테스트 (TS-01, TS-02, TS-04~TS-12 중 API로 확인하는 부분)
+// T-008/T-012 API·DB 테스트 (TS-01, TS-02, TS-04~TS-12 중 API로 확인하는 부분). T-012: 아이디 로그인, D-031 확정 항목 판정
 // 실행: node api.test.js   (서버 http://localhost:3307, DB는 시작 시 reset.sh)
-const { psql, reset, api, login, signup, Recorder } = require('./lib');
+const { psql, reset, api, login, signup, uid, Recorder } = require('./lib');
 const R = new Recorder('api');
 const snap = (t) => psql(`SELECT * FROM ${t} ORDER BY 1,2`);
 const snapAll = () => ['user_mst', 'role_mst', 'user_grp', 'menu_mst', 'menu_dtl', 'menu_user_role', 'cd_mst', 'cd_dtl'].map((t) => t + ':' + psql(`SELECT * FROM ${t} ORDER BY 1,2`)).join('\n');
@@ -11,7 +11,6 @@ const CD = (cd, cdNm, o = {}) => ({ cd, cdNm, sortOrd: 9, useYn: true, rmk: '', 
 const DT = (dtlCd, dtlCdNm, o = {}) => ({ dtlCd, dtlCdNm, sortOrd: 9, useYn: true, rmk: '', ...o });
 const MM = (menuCd, menuNm, o = {}) => ({ menuCd, menuNm, sortOrd: 9, useYn: true, ...o });
 const MD = (menuCd, menuDtlCd, menuDtlNm, menuUrl, o = {}) => ({ menuCd, menuDtlCd, menuDtlNm, menuUrl, sortOrd: 9, useYn: true, ...o });
-const uid = (email) => Number(psql(`SELECT user_id FROM user_mst WHERE email='${email}'`));
 // 거절 검사: 기대 코드 + DB 무변경
 async function rejects(id, desc, cookie, path, body, codes = [400]) {
   const before = snapAll();
@@ -32,26 +31,29 @@ async function perm(admin, grpCd, list) {
 
 (async () => {
   reset();
-  const admin = await login('admin@example.com', 'admin1234');
+  const admin = await login('admin', 'admin1234');
 
   // ---------------- TS-01 인증 (API) ----------------
+  // T-012: 로그인은 아이디(R-017), 이메일은 선택. 아이디 규칙·이메일 선택 세부는 TS-14(api2.test.js)
   {
-    let r = await signup('테스트일', 'u1@test.com', 'password1');
-    R.check('TC-01-05a', '회원가입 API 정상 → 성공 응답, user_mst에 생성', r.status >= 200 && r.status < 300 && psql("SELECT count(*) FROM user_mst WHERE email='u1@test.com'") === '1', s(r));
-    await rejects('TC-01-06b', '회원가입 API 이메일 중복 → 거절, DB 무변경', null, '/api/auth/signup', { name: '중복', email: 'u1@test.com', password: 'password1', passwordConfirm: 'password1' }, [400, 409]);
-    await observe('TC-01-06c', '회원가입 API 이메일 대소문자만 다른 중복(U1@TEST.COM)', null, '/api/auth/signup', { name: '중복', email: 'U1@TEST.COM', password: 'password1', passwordConfirm: 'password1' });
-    await rejects('TC-01-02b', '회원가입 API 이메일 형식 오류 → 400, DB 무변경', null, '/api/auth/signup', { name: 'a', email: 'bad-email', password: 'password1', passwordConfirm: 'password1' });
-    await rejects('TC-01-03b', '회원가입 API 비밀번호 7자 → 400, DB 무변경', null, '/api/auth/signup', { name: 'a', email: 'short@test.com', password: 'pass123', passwordConfirm: 'pass123' });
-    await rejects('TC-01-04b', '회원가입 API 비밀번호 확인 불일치 → 400, DB 무변경', null, '/api/auth/signup', { name: 'a', email: 'mm@test.com', password: 'password1', passwordConfirm: 'password2' });
+    let r = await signup('테스트일', 'testu1', 'password1', 'u1@test.com');
+    R.check('TC-01-05a', '회원가입 API 정상(아이디 testu1, 이메일 입력) → 성공 응답, user_mst에 생성', r.status >= 200 && r.status < 300 && psql("SELECT login_id||'/'||email FROM user_mst WHERE login_id='testu1'") === 'testu1/u1@test.com', s(r));
+    await rejects('TC-01-06b', '회원가입 API 아이디 중복(testu1) → 거절, DB 무변경', null, '/api/auth/signup', { loginId: 'testu1', name: '중복', email: '', password: 'password1', passwordConfirm: 'password1' }, [400, 409]);
+    await rejects('TC-01-01b', '회원가입 API 아이디 빈 값 → 400, DB 무변경', null, '/api/auth/signup', { loginId: '', name: 'a', email: '', password: 'password1', passwordConfirm: 'password1' });
+    await rejects('TC-01-01c', '회원가입 API 이름 빈 값 → 400, DB 무변경', null, '/api/auth/signup', { loginId: 'noname1', name: '', email: '', password: 'password1', passwordConfirm: 'password1' });
+    await rejects('TC-01-02b', '회원가입 API 이메일 형식 오류 → 400, DB 무변경', null, '/api/auth/signup', { loginId: 'bademail1', name: 'a', email: 'bad-email', password: 'password1', passwordConfirm: 'password1' });
+    await rejects('TC-01-03b', '회원가입 API 비밀번호 7자 → 400, DB 무변경', null, '/api/auth/signup', { loginId: 'short7', name: 'a', email: '', password: 'pass123', passwordConfirm: 'pass123' });
+    await rejects('TC-01-04b', '회원가입 API 비밀번호 확인 불일치 → 400, DB 무변경', null, '/api/auth/signup', { loginId: 'mismatch1', name: 'a', email: '', password: 'password1', passwordConfirm: 'password2' });
 
-    const h = psql("SELECT pwd_hash FROM user_mst WHERE email='u1@test.com'");
-    const ha = psql("SELECT pwd_hash FROM user_mst WHERE email='admin@example.com'");
+    const h = psql("SELECT pwd_hash FROM user_mst WHERE login_id='testu1'");
+    const ha = psql("SELECT pwd_hash FROM user_mst WHERE login_id='admin'");
     R.check('TC-01-15', '비밀번호는 해시로 저장(평문 아님, 평문 포함 안 함)', h && h !== 'password1' && !h.includes('password1') && ha !== 'admin1234' && !ha.includes('admin1234'), `u1 hash len=${h.length}`);
 
-    const r1 = await api(null, 'POST', '/api/auth/login', { email: 'u1@test.com', password: 'wrongpass' });
-    const r2 = await api(null, 'POST', '/api/auth/login', { email: 'nouser@test.com', password: 'wrongpass' });
-    const msg = '이메일 또는 비밀번호가 올바르지 않습니다.';
-    R.check('TC-01-11', '로그인 실패: 틀린 비밀번호와 없는 이메일이 같은 문구(구분 안 함), 쿠키 없음', r1.status === r2.status && r1.status >= 400 && r1.json.message === msg && r2.json.message === msg && !r1.setCookie && !r2.setCookie, `${s(r1)} / ${s(r2)}`);
+    const r1 = await api(null, 'POST', '/api/auth/login', { loginId: 'testu1', password: 'wrongpass' });
+    const r2 = await api(null, 'POST', '/api/auth/login', { loginId: 'nouser99', password: 'wrongpass' });
+    const msg = '아이디 또는 비밀번호가 올바르지 않습니다.';
+    R.check('TC-01-11', `로그인 실패: 틀린 비밀번호와 없는 아이디가 같은 문구 "${msg}", 401(D-036), 쿠키 없음`, r1.status === 401 && r2.status === 401 && r1.json.message === msg && r2.json.message === msg && !r1.setCookie && !r2.setCookie, `${s(r1)} / ${s(r2)}`);
+    psql("UPDATE user_mst SET login_fail_cnt=0 WHERE login_id='testu1'"); // 위 실패 1회 되돌림 (잠금 검사는 TS-15)
 
     // 미로그인 API 401
     const gets = ['/api/users', '/api/codes', '/api/codes/REGION/details', '/api/groups', '/api/groups/DEFAULT/menus', '/api/roles', '/api/menus', '/api/menus/SYS/details', '/api/auth/me', '/api/auth/menus'];
@@ -62,21 +64,22 @@ async function perm(admin, grpCd, list) {
     for (const p of posts) { const x = await api(null, 'POST', p, { created: [CD('ZZ', 'zz')], updated: [], deleted: [{ cd: 'REGION' }] }); if (x.status !== 401) bad.push('POST ' + p + ' ' + x.status); }
     const forged = await api('bt_session=eyJ1c2VySWQiOjF9.forged', 'GET', '/api/users');
     if (forged.status !== 401) bad.push('forged cookie ' + forged.status);
-    R.check('TC-01-14', '미로그인(및 위조 쿠키) 상태 API 19개 → 모두 401, DB 무변경', bad.length === 0 && before === snapAll(), bad);
+    R.check('TC-01-14', '미로그인(및 위조 쿠키) 상태 API 20개 → 모두 401, DB 무변경', bad.length === 0 && before === snapAll(), bad);
 
     // 비밀번호 변경 API
-    const u1 = await login('u1@test.com', 'password1');
-    const h0 = psql("SELECT pwd_hash FROM user_mst WHERE email='u1@test.com'");
+    const u1 = await login('testu1', 'password1');
+    const h0 = psql("SELECT pwd_hash FROM user_mst WHERE login_id='testu1'");
     let x = await api(u1, 'POST', '/api/auth/password', { currentPassword: 'wrongpass1', newPassword: 'newpass123', newPasswordConfirm: 'newpass123' });
-    R.check('TC-01-16b', '비밀번호 변경 API 현재 비밀번호 틀림 → 4xx, 해시 그대로', x.status >= 400 && x.status < 500 && h0 === psql("SELECT pwd_hash FROM user_mst WHERE email='u1@test.com'"), s(x));
+    R.check('TC-01-16b', '비밀번호 변경 API 현재 비밀번호 틀림 → 4xx, 해시 그대로', x.status >= 400 && x.status < 500 && h0 === psql("SELECT pwd_hash FROM user_mst WHERE login_id='testu1'"), s(x));
     x = await api(u1, 'POST', '/api/auth/password', { currentPassword: 'password1', newPassword: 'short7a', newPasswordConfirm: 'short7a' });
-    R.check('TC-01-16c', '비밀번호 변경 API 새 비밀번호 7자 → 400, 해시 그대로', x.status === 400 && h0 === psql("SELECT pwd_hash FROM user_mst WHERE email='u1@test.com'"), s(x));
+    R.check('TC-01-16c', '비밀번호 변경 API 새 비밀번호 7자 → 400, 해시 그대로', x.status === 400 && h0 === psql("SELECT pwd_hash FROM user_mst WHERE login_id='testu1'"), s(x));
     x = await api(u1, 'POST', '/api/auth/password', { currentPassword: 'password1', newPassword: 'newpass123', newPasswordConfirm: 'newpass124' });
-    R.check('TC-01-16d', '비밀번호 변경 API 확인 불일치 → 400, 해시 그대로', x.status === 400 && h0 === psql("SELECT pwd_hash FROM user_mst WHERE email='u1@test.com'"), s(x));
+    R.check('TC-01-16d', '비밀번호 변경 API 확인 불일치 → 400, 해시 그대로', x.status === 400 && h0 === psql("SELECT pwd_hash FROM user_mst WHERE login_id='testu1'"), s(x));
     x = await api(u1, 'POST', '/api/auth/password', { currentPassword: 'password1', newPassword: 'newpass123', newPasswordConfirm: 'newpass123' });
-    const okNew = await api(null, 'POST', '/api/auth/login', { email: 'u1@test.com', password: 'newpass123' });
-    const okOld = await api(null, 'POST', '/api/auth/login', { email: 'u1@test.com', password: 'password1' });
+    const okNew = await api(null, 'POST', '/api/auth/login', { loginId: 'testu1', password: 'newpass123' });
+    const okOld = await api(null, 'POST', '/api/auth/login', { loginId: 'testu1', password: 'password1' });
     R.check('TC-01-17b', '비밀번호 변경 API 정상 → 새 비밀번호 로그인 성공, 옛 비밀번호 실패', x.status === 200 && okNew.status === 200 && okOld.status !== 200, `${s(x)} new=${okNew.status} old=${okOld.status}`);
+    psql("UPDATE user_mst SET login_fail_cnt=0 WHERE login_id='testu1'");
 
     // 로그아웃 API
     const lo = await api(u1, 'POST', '/api/auth/logout');
@@ -85,8 +88,8 @@ async function perm(admin, grpCd, list) {
 
   // ---------------- TS-02 회원가입 그룹 (API) ----------------
   {
-    R.check('TC-02-01', '가입 사용자 grp_cd = DEFAULT', psql("SELECT grp_cd FROM user_mst WHERE email='u1@test.com'") === 'DEFAULT');
-    const u1 = await login('u1@test.com', 'newpass123');
+    R.check('TC-02-01', '가입 사용자 grp_cd = DEFAULT', psql("SELECT grp_cd FROM user_mst WHERE login_id='testu1'") === 'DEFAULT');
+    const u1 = await login('testu1', 'newpass123');
     const m = await api(u1, 'GET', '/api/auth/menus');
     const items = m.json.menus.flatMap((g) => g.items.map((i) => g.menuNm + '>' + i.menuDtlNm));
     R.check('TC-02-03b', '가입 사용자 /api/auth/menus = 기준정보>코드 관리만', JSON.stringify(items) === JSON.stringify(['기준정보>코드 관리']), items);
@@ -101,10 +104,10 @@ async function perm(admin, grpCd, list) {
     R.check('TC-04-00', '준비: 조회 전용 그룹 RO_GRP 생성', r.status === 200, s(r));
     r = await perm(admin, 'RO_GRP', [['SYS', 'USER', true, false], ['BASE', 'CODE', true, false]]);
     R.check('TC-04-00b', '준비: RO_GRP 사용자 관리·코드 관리 조회만', r.status === 200 && psql("SELECT count(*) FROM menu_user_role WHERE grp_cd='RO_GRP' AND read_yn AND NOT save_yn") === '2', s(r));
-    await signup('조회전용', 'ro@test.com', 'password1');
-    r = await api(admin, 'POST', '/api/users/save', { updated: [{ userId: uid('ro@test.com'), userNm: '조회전용', grpCd: 'RO_GRP' }], deleted: [] });
-    R.check('TC-04-00c', '준비: ro@test.com 을 RO_GRP로', r.status === 200 && psql("SELECT grp_cd FROM user_mst WHERE email='ro@test.com'") === 'RO_GRP', s(r));
-    const ro = await login('ro@test.com', 'password1');
+    await signup('조회전용', 'rouser', 'password1');
+    r = await api(admin, 'POST', '/api/users/save', { updated: [{ userId: uid('rouser'), userNm: '조회전용', grpCd: 'RO_GRP' }], deleted: [] });
+    R.check('TC-04-00c', '준비: ro@test.com 을 RO_GRP로', r.status === 200 && psql("SELECT grp_cd FROM user_mst WHERE login_id='rouser'") === 'RO_GRP', s(r));
+    const ro = await login('rouser', 'password1');
 
     const m = await api(ro, 'GET', '/api/auth/menus');
     const urls = m.json.menus.flatMap((g) => g.items.map((i) => i.menuUrl));
@@ -124,15 +127,15 @@ async function perm(admin, grpCd, list) {
     R.check('TC-04-10', '사용자 관리 조회 권한으로 그룹 목록 API 조회 허용 (기술 5장)', g.status === 200, s(g));
     await rejects('TC-04-07', '조회만: 코드 저장 API → 403, DB 무변경', ro, '/api/codes/save', { created: [CD('RO_X', 'x')], updated: [], deleted: [] }, [403]);
     await rejects('TC-04-07b', '조회만: 상세코드 저장 API → 403, DB 무변경', ro, '/api/codes/REGION/details/save', { created: [], updated: [], deleted: [{ cd: 'REGION', dtlCd: 'SEOUL' }] }, [403]);
-    await rejects('TC-04-07c', '조회만: 사용자 저장 API → 403, DB 무변경', ro, '/api/users/save', { updated: [{ userId: uid('ro@test.com'), userNm: '바꿈', grpCd: 'ADMIN_GRP' }], deleted: [] }, [403]);
+    await rejects('TC-04-07c', '조회만: 사용자 저장 API → 403, DB 무변경', ro, '/api/users/save', { updated: [{ userId: uid('rouser'), userNm: '바꿈', grpCd: 'ADMIN_GRP' }], deleted: [] }, [403]);
     await rejects('TC-04-07d', '조회만: 그룹 저장 API → 403, DB 무변경', ro, '/api/groups/save', { created: [G('X', 'x', 'ADMIN')], updated: [], deleted: [] }, [403]);
 
     // 롤 목록: 그룹 관리 조회 권한으로 허용 (GRP_RO 그룹)
     await api(admin, 'POST', '/api/groups/save', { created: [G('GV_GRP', '그룹조회', 'USER')], updated: [], deleted: [] });
     await perm(admin, 'GV_GRP', [['SYS', 'GRP', true, false]]);
-    await signup('그룹조회', 'gv@test.com', 'password1');
-    await api(admin, 'POST', '/api/users/save', { updated: [{ userId: uid('gv@test.com'), userNm: '그룹조회', grpCd: 'GV_GRP' }], deleted: [] });
-    const gv = await login('gv@test.com', 'password1');
+    await signup('그룹조회', 'gvuser', 'password1');
+    await api(admin, 'POST', '/api/users/save', { updated: [{ userId: uid('gvuser'), userNm: '그룹조회', grpCd: 'GV_GRP' }], deleted: [] });
+    const gv = await login('gvuser', 'password1');
     const rr = await api(gv, 'GET', '/api/roles');
     R.check('TC-04-10b', '그룹 관리 조회 권한으로 롤 목록 API 조회 허용 (기술 5장)', rr.status === 200, s(rr));
     await rejects('TC-04-10c', '그룹 관리 조회만: 롤 저장 API → 403, DB 무변경', gv, '/api/roles/save', { created: [RL('X', 'x', 1)], updated: [], deleted: [] }, [403]);
@@ -140,7 +143,7 @@ async function perm(admin, grpCd, list) {
 
   // ---------------- TS-05 즉시 반영 ----------------
   {
-    const ro = await login('ro@test.com', 'password1'); // RO_GRP (USER 롤) 사용자, 로그인 유지
+    const ro = await login('rouser', 'password1'); // RO_GRP (USER 롤) 사용자, 로그인 유지
     let r = await api(ro, 'GET', '/api/roles');
     const b0 = r.status;
     await perm(admin, 'RO_GRP', [['SYS', 'ROLE', true, false]]);
@@ -203,9 +206,9 @@ async function perm(admin, grpCd, list) {
     // 새 레벨 9 롤 + 새 그룹
     await api(admin, 'POST', '/api/roles/save', { created: [RL('SUPER2', '슈퍼2', 9)], updated: [], deleted: [] });
     await api(admin, 'POST', '/api/groups/save', { created: [G('SUP_GRP', '슈퍼그룹', 'SUPER2')], updated: [], deleted: [] });
-    await signup('슈퍼', 'sup@test.com', 'password1');
-    await api(admin, 'POST', '/api/users/save', { updated: [{ userId: uid('sup@test.com'), userNm: '슈퍼', grpCd: 'SUP_GRP' }], deleted: [] });
-    const sup = await login('sup@test.com', 'password1');
+    await signup('슈퍼', 'supuser', 'password1');
+    await api(admin, 'POST', '/api/users/save', { updated: [{ userId: uid('supuser'), userNm: '슈퍼', grpCd: 'SUP_GRP' }], deleted: [] });
+    const sup = await login('supuser', 'password1');
     const bad = [];
     for (const p of ['/api/users', '/api/groups', '/api/roles', '/api/menus', '/api/codes']) { const x = await api(sup, 'GET', p); if (x.status !== 200) bad.push(p + x.status); }
     const sv = await api(sup, 'POST', '/api/codes/save', { created: [CD('SUP_TMP', 'x')], updated: [], deleted: [] });
@@ -216,7 +219,7 @@ async function perm(admin, grpCd, list) {
     const x = await api(admin, 'GET', '/api/users');
     const mm = await api(admin, 'GET', '/api/auth/menus');
     R.check('TC-06-03', '소메뉴(사용자 관리) 미사용 → 최고 레벨도 조회 API 403·메뉴에서 빠짐', r.status === 200 && x.status === 403 && !JSON.stringify(mm.json.menus).includes('/users'), `${s(r)} users=${x.status}`);
-    await rejects('TC-06-03b', '미사용 소메뉴(사용자 관리) 저장 API → 최고 레벨도 403, DB 무변경', admin, '/api/users/save', { updated: [{ userId: uid('ro@test.com'), userNm: '바뀜', grpCd: 'RO_GRP' }], deleted: [] }, [403]);
+    await rejects('TC-06-03b', '미사용 소메뉴(사용자 관리) 저장 API → 최고 레벨도 403, DB 무변경', admin, '/api/users/save', { updated: [{ userId: uid('rouser'), userNm: '바뀜', grpCd: 'RO_GRP' }], deleted: [] }, [403]);
     await api(admin, 'POST', '/api/menus/SYS/details/save', { created: [], updated: [MD('SYS', 'USER', '사용자 관리', '/users', { sortOrd: 1 })], deleted: [] });
     r = await api(admin, 'POST', '/api/menus/SYS/details/save', { created: [], updated: [MD('SYS', 'ROLE', '롤 관리', '/roles', { sortOrd: 3, useYn: false })], deleted: [] });
     const rg = await api(admin, 'GET', '/api/roles');
@@ -235,21 +238,25 @@ async function perm(admin, grpCd, list) {
 
   // ---------------- TS-07 사용자 관리 (API) ----------------
   {
-    const adminId = uid('admin@example.com');
+    const adminId = uid('admin');
     let r = await api(admin, 'GET', '/api/users');
-    R.check('TC-07-01b', '사용자 조회 API에 비밀번호 해시가 없음', r.status === 200 && !JSON.stringify(r.json).toLowerCase().includes('pwd') && !JSON.stringify(r.json).includes('scrypt'), Object.keys(r.json.items[0]));
+    const hashes = psql('SELECT pwd_hash FROM user_mst').split('\n');
+    R.check('TC-07-01b', '사용자 조회 API에 비밀번호 해시가 없음(pwdHash 필드 없음, 해시 값 없음)', r.status === 200 && r.json.items.every((i) => !('pwdHash' in i) && !('pwd_hash' in i)) && hashes.every((h) => !JSON.stringify(r.json).includes(h)), Object.keys(r.json.items[0]));
     const ids = r.json.items.map((i) => i.userId);
-    R.note('TC-07-01c', '참고(판정 보류): 사용자 조회 순서(설계서에 규정 없음)', 'user_id 순서=' + JSON.stringify(ids));
+    R.check('TC-07-01c', '사용자 조회 순서는 사용자 번호(user_id, 가입 순) (SCR-004, D-031 ⑤)', ids.length > 1 && JSON.stringify(ids) === JSON.stringify([...ids].sort((x, y) => x - y)), ids);
     r = await api(admin, 'GET', '/api/users?keyword=' + encodeURIComponent('조회전'));
-    R.check('TC-07-02b', '검색: 이름 부분 일치(조회전) → 조회전용만', r.json.items.map((i) => i.email).join() === 'ro@test.com', r.json.items.map((i) => i.email));
+    R.check('TC-07-02b', '검색: 이름 부분 일치(조회전) → 조회전용만', r.json.items.map((i) => i.loginId).join() === 'rouser', r.json.items.map((i) => i.loginId));
     r = await api(admin, 'GET', '/api/users?keyword=EXAMPLE');
-    R.note('TC-07-02c', '참고(판정 보류): 검색어 대문자(EXAMPLE)로 소문자 이메일 검색(대소문자 처리는 설계서에 없음)', JSON.stringify(r.json.items.map((i) => i.email)));
+    const r2c = await api(admin, 'GET', '/api/users?keyword=ROUS');
+    R.check('TC-07-02c', '검색은 대소문자 구분 안 함: EXAMPLE → admin(이메일 admin@example.com), ROUS → rouser(아이디) (SCR-004, D-031 ③)', r.json.items.map((i) => i.loginId).join() === 'admin' && r2c.json.items.map((i) => i.loginId).join() === 'rouser', [r.json.items.map((i) => i.loginId), r2c.json.items.map((i) => i.loginId)]);
+    r = await api(admin, 'GET', '/api/users?keyword=testu');
+    R.check('TC-07-02f', '검색: 아이디 부분 일치(testu) → testu1', r.json.items.map((i) => i.loginId).join() === 'testu1', r.json.items.map((i) => i.loginId));
     r = await api(admin, 'GET', '/api/users?grpCd=DEFAULT');
-    R.check('TC-07-02d', '검색: 그룹 DEFAULT → u1만', r.json.items.map((i) => i.email).join() === 'u1@test.com', r.json.items.map((i) => i.email));
+    R.check('TC-07-02d', '검색: 그룹 DEFAULT → testu1만', r.json.items.map((i) => i.loginId).join() === 'testu1', r.json.items.map((i) => i.loginId));
     r = await api(admin, 'GET', '/api/users?grpCd=');
     R.check('TC-07-02e', '검색: 그룹 빈 값 → 전체', r.json.items.length === Number(psql('SELECT count(*) FROM user_mst')), r.json.items.length);
 
-    const u1 = uid('u1@test.com');
+    const u1 = uid('testu1');
     const before = psql(`SELECT reg_dt, upd_dt FROM user_mst WHERE user_id=${u1}`).split('|');
     await new Promise((z) => setTimeout(z, 1100));
     r = await api(admin, 'POST', '/api/users/save', { updated: [{ userId: u1, userNm: '테스트일수정', grpCd: 'RO_GRP' }], deleted: [] });
@@ -267,21 +274,21 @@ async function perm(admin, grpCd, list) {
     R.check('TC-07-10c', '본인 이름만 변경(그룹 그대로) → 저장됨', r.status === 200 && psql(`SELECT user_nm FROM user_mst WHERE user_id=${adminId}`) === '홍길동2', s(r));
     await api(admin, 'POST', '/api/users/save', { updated: [{ userId: adminId, userNm: '홍길동', grpCd: 'ADMIN_GRP' }], deleted: [] });
     const cnt = psql('SELECT count(*) FROM user_mst');
-    r = await api(admin, 'POST', '/api/users/save', { created: [{ email: 'new@test.com', userNm: '새', grpCd: 'DEFAULT' }], updated: [], deleted: [] });
+    r = await api(admin, 'POST', '/api/users/save', { created: [{ loginId: 'newbyapi', email: 'new@test.com', userNm: '새', grpCd: 'DEFAULT' }], updated: [], deleted: [] });
     R.check('TC-07-07b', '사용자 저장 API에 created를 보내도 사용자가 생기지 않음(R-019 회원가입으로만)', psql('SELECT count(*) FROM user_mst') === cnt, s(r));
-    await signup('삭제대상', 'del@test.com', 'password1');
-    const d = uid('del@test.com');
+    await signup('삭제대상', 'deluser', 'password1');
+    const d = uid('deluser');
     r = await api(admin, 'POST', '/api/users/save', { updated: [], deleted: [{ userId: d }] });
     R.check('TC-07-06b', '다른 사용자 삭제 API → DB에서 삭제', r.status === 200 && psql(`SELECT count(*) FROM user_mst WHERE user_id=${d}`) === '0', s(r));
     // 미사용 그룹으로 변경 시도 (실제 미사용 그룹 사용)
     await api(admin, 'POST', '/api/groups/save', { created: [G('OFF_GRP', '미사용그룹', 'USER', { useYn: false })], updated: [], deleted: [] });
-    await observe('TC-07-03c', '사용자 그룹을 미사용 그룹으로 변경 API(설계서는 grid 선택 목록만 규정)', admin, '/api/users/save', { updated: [{ userId: u1, userNm: 'x', grpCd: 'OFF_GRP' }], deleted: [] });
+    await rejects('TC-07-03c', '사용자 그룹을 미사용 그룹(OFF_GRP)으로 변경 API → 400, DB 무변경 (SCR-004, D-031 ④)', admin, '/api/users/save', { updated: [{ userId: u1, userNm: 'x', grpCd: 'OFF_GRP' }], deleted: [] });
   }
 
   // ---------------- TS-08 코드 관리 (API) ----------------
   {
     let r = await api(admin, 'GET', '/api/codes');
-    R.check('TC-08-01b', '코드 조회: 정렬순서 순 USER_STATUS, ORDER_STATUS, PAY_METHOD, REGION', r.json.items.map((i) => i.cd).join() === 'USER_STATUS,ORDER_STATUS,PAY_METHOD,REGION', r.json.items.map((i) => i.cd));
+    R.check('TC-08-01b', '코드 조회: 정렬순서 순 USER_STATUS, ORDER_STATUS, PAY_METHOD, REGION, SYS_CONFIG(정렬 5, D-032)', r.json.items.map((i) => i.cd).join() === 'USER_STATUS,ORDER_STATUS,PAY_METHOD,REGION,SYS_CONFIG', r.json.items.map((i) => i.cd));
     r = await api(admin, 'GET', '/api/codes?keyword=' + encodeURIComponent('결제'));
     const r2 = await api(admin, 'GET', '/api/codes?keyword=REG');
     R.check('TC-08-11', '코드 검색: 코드명(결제)·코드(REG) 부분 일치', r.json.items.map((i) => i.cd).join() === 'PAY_METHOD' && r2.json.items.map((i) => i.cd).join() === 'REGION', [r.json.items.map((i) => i.cd), r2.json.items.map((i) => i.cd)]);
@@ -330,7 +337,7 @@ async function perm(admin, grpCd, list) {
     await rejects('TC-09-02e', '롤 빈 값 → 400, DB 무변경', admin, '/api/groups/save', { created: [G('NG1', 'x', '')], updated: [], deleted: [] });
     await rejects('TC-09-02f', '없는 롤 → 4xx, DB 무변경', admin, '/api/groups/save', { created: [G('NG1', 'x', 'NO_ROLE')], updated: [], deleted: [] }, [400, 409, 422]);
     await api(admin, 'POST', '/api/roles/save', { created: [RL('OFF_ROLE', '미사용롤', 1, { useYn: false })], updated: [], deleted: [] });
-    await observe('TC-09-03b', '미사용 롤을 그룹에 지정 API(설계서는 화면 선택 목록만 규정)', admin, '/api/groups/save', { created: [G('NG1', 'x', 'OFF_ROLE')], updated: [], deleted: [] });
+    await rejects('TC-09-03b', '미사용 롤(OFF_ROLE)을 그룹에 지정 API → 400, DB 무변경 (SCR-006, D-031 ④)', admin, '/api/groups/save', { created: [G('NG1', 'x', 'OFF_ROLE')], updated: [], deleted: [] });
 
     // 화면 권한
     r = await api(admin, 'GET', '/api/groups/T_GRP/menus');
@@ -375,9 +382,9 @@ async function perm(admin, grpCd, list) {
     // 본인 그룹의 그룹 관리 저장 권한 끄기 (MGR_GRP: USER 롤, 그룹 관리 조회·저장)
     await api(admin, 'POST', '/api/groups/save', { created: [G('MGR_GRP', '그룹관리자', 'USER')], updated: [], deleted: [] });
     await perm(admin, 'MGR_GRP', [['SYS', 'GRP', true, true]]);
-    await signup('그룹관리자', 'mgr@test.com', 'password1');
-    await api(admin, 'POST', '/api/users/save', { updated: [{ userId: uid('mgr@test.com'), userNm: '그룹관리자', grpCd: 'MGR_GRP' }], deleted: [] });
-    const mgr = await login('mgr@test.com', 'password1');
+    await signup('그룹관리자', 'mgruser', 'password1');
+    await api(admin, 'POST', '/api/users/save', { updated: [{ userId: uid('mgruser'), userNm: '그룹관리자', grpCd: 'MGR_GRP' }], deleted: [] });
+    const mgr = await login('mgruser', 'password1');
     await rejects('TC-09-12a', '본인 그룹의 그룹 관리 저장 권한 끄기 API → 400, DB 무변경', mgr, '/api/groups/MGR_GRP/menus/save', { updated: [{ menuCd: 'SYS', menuDtlCd: 'GRP', readYn: true, saveYn: false }] });
     await rejects('TC-09-12b', '본인 그룹의 그룹 관리 조회 끄기(저장도 꺼짐) API → 400, DB 무변경', mgr, '/api/groups/MGR_GRP/menus/save', { updated: [{ menuCd: 'SYS', menuDtlCd: 'GRP', readYn: false, saveYn: false }] });
     r = await api(mgr, 'POST', '/api/groups/MGR_GRP/menus/save', { updated: [{ menuCd: 'BASE', menuDtlCd: 'CODE', readYn: true, saveYn: false }] });
@@ -385,11 +392,7 @@ async function perm(admin, grpCd, list) {
     r = await api(admin, 'POST', '/api/groups/MGR_GRP/menus/save', { updated: [{ menuCd: 'SYS', menuDtlCd: 'GRP', readYn: true, saveYn: false }] });
     R.check('TC-09-12d', '다른 그룹(관리자가 MGR_GRP)의 그룹 관리 저장 끄기 → 저장됨(본인 그룹 아님)', r.status === 200 && psql("SELECT save_yn FROM menu_user_role WHERE grp_cd='MGR_GRP' AND menu_dtl_cd='GRP'") === 'f', s(r));
     // 최고 레벨 그룹 권한 저장 API
-    {
-      const before = snapAll();
-      const x = await api(admin, 'POST', '/api/groups/ADMIN_GRP/menus/save', { updated: [{ menuCd: 'BASE', menuDtlCd: 'CODE', readYn: true, saveYn: true }] });
-      R.note('TC-09-07b', '참고(판정 보류): 최고 레벨 그룹(ADMIN_GRP) 화면 권한 저장 API를 직접 보냄 — 설계서는 화면 잠금·저장 숨김만 규정, 서버 거절 규정 없음', `${s(x)} dbChanged=${before !== snapAll()} rows=${psql("SELECT string_agg(menu_dtl_cd||':'||read_yn||'/'||save_yn, ',') FROM menu_user_role WHERE grp_cd='ADMIN_GRP'")}`);
-    }
+    await rejects('TC-09-07b', '최고 레벨 그룹(ADMIN_GRP) 화면 권한 저장 API → 400, DB 무변경 (SCR-006, D-031 ②)', admin, '/api/groups/ADMIN_GRP/menus/save', { updated: [{ menuCd: 'BASE', menuDtlCd: 'CODE', readYn: true, saveYn: true }] });
     r = await api(admin, 'POST', '/api/groups/save', { created: [], updated: [], deleted: [{ grpCd: 'T_GRP' }] });
     // T_GRP에는 사용자 있음 → 실패해야 정상
     R.check('TC-09-09c', '사용자 있는 그룹(T_GRP) 삭제 API → 400', r.status === 400, s(r));
@@ -485,7 +488,7 @@ async function perm(admin, grpCd, list) {
     await rejects('TC-12-05b', '코드 저장: 수정 정상 + 삭제 오류(상세 있는 REGION) → 400, 수정도 저장 안 됨', admin, '/api/codes/save', { created: [], updated: [CD('USER_STATUS', '사용자 상태X', { sortOrd: 1 })], deleted: [{ cd: 'REGION' }] }, [400, 409]);
     await rejects('TC-12-05c', '롤 저장: 신규 정상 + 본인 롤 레벨 변경 → 400, 신규 안 생김', admin, '/api/roles/save', { created: [RL('TX_R', 'x', 1)], updated: [RL('ADMIN', '관리자', 8, { sortOrd: 1 })], deleted: [] });
     await rejects('TC-12-05d', '그룹 저장: 신규 정상 + DEFAULT 삭제 → 400, 신규 안 생김', admin, '/api/groups/save', { created: [G('TX_G', 'x', 'USER')], updated: [], deleted: [{ grpCd: 'DEFAULT' }] }, [400, 409]);
-    await rejects('TC-12-05e', '사용자 저장: 다른 사용자 이름 수정 + 본인 삭제 → 400, 수정도 저장 안 됨', admin, '/api/users/save', { updated: [{ userId: uid('ro@test.com'), userNm: '바뀜', grpCd: 'RO_GRP' }], deleted: [{ userId: uid('admin@example.com') }] });
+    await rejects('TC-12-05e', '사용자 저장: 다른 사용자 이름 수정 + 본인 삭제 → 400, 수정도 저장 안 됨', admin, '/api/users/save', { updated: [{ userId: uid('rouser'), userNm: '바뀜', grpCd: 'RO_GRP' }], deleted: [{ userId: uid('admin') }] });
     const e = await api(admin, 'POST', '/api/codes/save', { created: [CD('TX_OK', '정상'), CD('TX_BAD', '')], updated: [], deleted: [] });
     R.check('TC-12-05f', '오류 응답에 오류 행 정보(errors: section/index) 포함', Array.isArray(e.json.errors) && e.json.errors.some((x) => x.section === 'created' && x.index === 1), e.json);
     // 수정일시
