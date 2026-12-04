@@ -3,7 +3,7 @@
 - 작성일: 2026-12-02
 - 작성: 개발 PM
 - DB: PostgreSQL (R-008)
-- 상태: **확정** (2026-12-03, D-023~D-030: 롤·그룹·메뉴·화면 권한). 테이블은 `04_development/db/01_schema.sql`로 생성
+- 상태: **변경 중** (2026-12-04, D-032·D-033: login_id, 잠금·실패 횟수, 비밀번호 변경일, cd_dtl.cd_val, 시스템 설정 코드). 4차 목업 승인 후 DB에 반영
 
 ## 테이블 목록
 
@@ -41,7 +41,11 @@
 | 컬럼 | 타입 | 제약 | 설명 |
 |---|---|---|---|
 | user_id | bigserial | PK | 자동 번호 |
-| email | varchar(255) | NOT NULL, UNIQUE | 로그인 아이디 (R-017) |
+| login_id | varchar(20) | NOT NULL, UNIQUE, CHECK `^[a-z][a-z0-9]{3,19}$` | 로그인 아이디 (R-017, 2026-12-04 추가) |
+| email | varchar(255) | NULL 허용, 값이 있으면 UNIQUE(대소문자 무시) | 선택 입력 (2026-12-04 필수 → 선택) |
+| login_fail_cnt | integer | NOT NULL, 기본값 0 | 연속 로그인 실패 횟수 (R-028) |
+| lock_yn | boolean | NOT NULL, 기본값 false | 계정 잠금 (R-028) |
+| pwd_chg_dt | timestamptz | NOT NULL, 기본값 now() | 비밀번호 마지막 변경일시 (R-029) |
 | pwd_hash | varchar(255) | NOT NULL | 비밀번호는 해시로만 저장 |
 | user_nm | varchar(100) | NOT NULL | 이름 |
 | grp_cd | varchar(50) | NOT NULL, 기본값 `DEFAULT`, FK → user_grp.grp_cd (ON DELETE RESTRICT) | 소속 그룹 (R-021, R-024). (2026-12-03) 기존 `role_cd` 컬럼은 삭제 |
@@ -67,6 +71,7 @@
 | cd | varchar(50) | PK, FK → cd_mst.cd (ON DELETE RESTRICT) | 상세코드가 있으면 코드 삭제 불가 |
 | dtl_cd | varchar(50) | PK | 상세코드. 같은 코드 안에서 중복 불가 |
 | dtl_cd_nm | varchar(100) | NOT NULL | 상세코드명 |
+| cd_val | varchar(100) | | 코드값 (설정값 등, 2026-12-04 추가) |
 | sort_ord | integer | NOT NULL, 기본값 0 | |
 | use_yn | boolean | NOT NULL, 기본값 true | |
 | rmk | varchar(500) | | |
@@ -148,6 +153,20 @@
 | menu_user_role | `DEFAULT` 그룹: 코드 관리 조회·저장 (지금까지 일반 사용자가 쓰던 범위와 같음) |
 
 - 개발용 관리자(admin@example.com)는 `ADMIN_GRP`, 기존 일반 사용자는 `DEFAULT` 그룹으로 옮깁니다.
+
+## 시스템 설정 코드 (D-032)
+
+| cd_mst | cd_dtl | cd_val | 뜻 |
+|---|---|---|---|
+| `SYS_CONFIG` 시스템 설정 (정렬 5) | `LOGIN_FAIL_LIMIT` 로그인 실패 허용 횟수 | `5` | 연속 실패가 이 횟수에 이르면 잠금 |
+| | `PWD_CHG_CYCLE` 비밀번호 변경 주기(개월) | `12` | 마지막 변경 후 이 개월 수가 지나면 안내 |
+
+- 값이 없거나 1 이상의 정수가 아니면(행 삭제·미사용 포함) 서버는 기본값(5회, 12개월)을 씁니다.
+
+## 기존 사용자 이전 (D-032)
+
+- `login_id`는 이메일의 @ 앞부분을 소문자로 바꾸고 영문·숫자만 남긴 값으로 만듭니다(예: admin@example.com → `admin`). 규칙에 맞지 않거나 겹치면 `user` + 사용자 번호(예: `user12`)로 만듭니다.
+- `pwd_chg_dt`는 이전 시점(now())으로 넣습니다.
 
 ## 샘플 데이터 (D-020)
 
