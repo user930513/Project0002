@@ -239,7 +239,16 @@ async function lockAt(id) {
     await cfg('PWD_CHG_CYCLE', '3', false);
     const doff = [await due('4 months'), await due('13 months')].join(',');
     R.check('TC-16-10', 'PWD_CHG_CYCLE 상세코드 미사용(값 3) → 기본값 12 (D-034)', doff === 'false/12,true/12', doff);
-    await cfg('PWD_CHG_CYCLE', '12', true);
+    await cfg('PWD_CHG_CYCLE', '3', true);
+    r = await api(admin, 'POST', '/api/codes/save', { created: [], updated: [CD('SYS_CONFIG', '시스템 설정', { sortOrd: 5, useYn: false })], deleted: [] });
+    const dmst = [await due('4 months'), await due('13 months')].join(',');
+    await api(admin, 'POST', '/api/codes/save', { created: [], updated: [CD('SYS_CONFIG', '시스템 설정', { sortOrd: 5, useYn: true })], deleted: [] });
+    R.check('TC-16-10b', 'SYS_CONFIG 코드 자체 미사용(PWD_CHG_CYCLE 값 3) → 기본값 12 (D-034)', r.status === 200 && dmst === 'false/12,true/12', dmst);
+    const [pnm, pord] = psql("SELECT dtl_cd_nm||'|'||sort_ord FROM cd_dtl WHERE cd='SYS_CONFIG' AND dtl_cd='PWD_CHG_CYCLE'").split('|');
+    r = await api(admin, 'POST', '/api/codes/SYS_CONFIG/details/save', { created: [], updated: [], deleted: [{ cd: 'SYS_CONFIG', dtlCd: 'PWD_CHG_CYCLE' }] });
+    const ddel = [await due('4 months'), await due('13 months')].join(',');
+    const rc = await api(admin, 'POST', '/api/codes/SYS_CONFIG/details/save', { created: [DT('PWD_CHG_CYCLE', pnm, { cdVal: '12', sortOrd: Number(pord) })], updated: [], deleted: [] });
+    R.check('TC-16-10c', 'PWD_CHG_CYCLE 상세코드 삭제 → 기본값 12, 다시 추가(12) 저장됨 (data-model, D-034)', r.status === 200 && ddel === 'false/12,true/12' && rc.status === 200 && psql("SELECT cd_val FROM cd_dtl WHERE dtl_cd='PWD_CHG_CYCLE'") === '12', [s(r), ddel, s(rc)]);
     await cfg('LOGIN_FAIL_LIMIT', '5', true);
 
     // ================= TS-17 변경 주기 (API) =================
