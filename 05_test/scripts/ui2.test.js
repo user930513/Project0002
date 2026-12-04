@@ -1,10 +1,9 @@
-// T-008 화면 테스트 2: TS-07 ~ TS-12 (Playwright)
-const { psql, reset, api, login, signup, Recorder } = require('./lib');
+// T-008/T-012 화면 테스트 2: TS-07 ~ TS-12 (Playwright). T-012: 사용자 관리 컬럼·아이디 검색, 코드값 칸, 정수 편집기(R-030)
+const { psql, reset, api, login, signup, uid, Recorder } = require('./lib');
 const U = require('./ui');
 const R = new Recorder('ui2');
 const B = U.BASE;
 const MSG_UNSAVED = '저장하지 않은 변경 사항이 있습니다. 이동할까요?';
-const uid = (email) => Number(psql(`SELECT user_id FROM user_mst WHERE email='${email}'`));
 const snapAll = () => ['user_mst', 'role_mst', 'user_grp', 'menu_mst', 'menu_dtl', 'menu_user_role', 'cd_mst', 'cd_dtl'].map((t) => psql(`SELECT * FROM ${t} ORDER BY 1,2`)).join('\n');
 async function run(id, desc, fn) {
   try { await fn(); } catch (e) { R.check(id, desc, false, 'EXCEPTION ' + String(e.message).slice(0, 400)); }
@@ -14,68 +13,68 @@ const path = (p) => new URL(p.url()).pathname;
 (async () => {
   reset();
   const browser = await U.chromium.launch();
-  const admin = await login('admin@example.com', 'admin1234');
+  const admin = await login('admin', 'admin1234');
   // 준비 데이터
-  await signup('테스트일', 'u1@test.com', 'password1');
-  await signup('삭제대상', 'del@test.com', 'password1');
+  await signup('테스트일', 'testu1', 'password1', 'u1@test.com');
+  await signup('삭제대상', 'deluser', 'password1');
   await api(admin, 'POST', '/api/groups/save', { created: [{ grpCd: 'OFF_GRP', grpNm: '미사용그룹', roleCd: 'USER', sortOrd: 5, useYn: false, rmk: '' }], updated: [], deleted: [] });
   await api(admin, 'POST', '/api/roles/save', { created: [{ roleCd: 'OFF_ROLE', roleNm: '미사용롤', roleLvl: 1, sortOrd: 5, useYn: false, rmk: '' }], updated: [], deleted: [] });
 
   const a = await U.newPage(browser);
-  await U.uiLogin(a, 'admin@example.com', 'admin1234');
+  await U.uiLogin(a, 'admin', 'admin1234');
 
   // ================= TS-07 사용자 관리 =================
   await run('TC-07-01', '사용자 조회', async () => {
     await U.gotoGrid(a, '/users');
     const heads = await a.locator('main .ag-header-cell-text').allInnerTexts();
     const rs = await U.rows(a, 0);
-    R.check('TC-07-01', '사용자 관리 컬럼: 상태·이메일·이름·그룹·등록일시·수정일시, 비밀번호 없음, 3명 조회, 그룹은 그룹명', heads.join() === '상태,이메일,이름,그룹,등록일시,수정일시' && rs.length === 3 && rs.find((r) => r.cells.email === 'u1@test.com')?.cells.grpCd === '기본 그룹', { heads, rs: rs.map((r) => r.cells) });
+    const u1 = rs.find((r) => r.cells.loginId === 'testu1')?.cells || {};
+    const dl = rs.find((r) => r.cells.loginId === 'deluser')?.cells || {};
+    R.check('TC-07-01', '사용자 관리 컬럼: 상태·아이디·이메일·이름·그룹·잠금·실패횟수·비밀번호변경일·등록일시·수정일시, 비밀번호 없음, 3명 조회, 그룹은 그룹명, 잠금 "정상"·실패횟수 0, 이메일 없는 사용자는 빈 칸', heads.join() === '상태,아이디,이메일,이름,그룹,잠금,실패횟수,비밀번호변경일,등록일시,수정일시' && rs.length === 3 && u1.grpCd === '기본 그룹' && u1.email === 'u1@test.com' && u1.lockYn === '정상' && u1.loginFailCnt === '0' && u1.pwdChgDt !== '' && dl.email === '', { heads, rs: rs.map((r) => r.cells) });
     R.check('TC-07-07', '사용자 관리에 [행 추가] 버튼 없음', !(await U.hasBtn(a, 0, '행 추가')) && (await U.hasBtn(a, 0, '저장')));
   });
   await run('TC-07-03', '그룹 목록', async () => {
     const opts = await a.locator('#grpFilter option').allInnerTexts();
-    const idx = await U.rowIdx(a, 0, 'email', 'u1@test.com');
+    const idx = await U.rowIdx(a, 0, 'loginId', 'testu1');
     await U.cell(a, 0, idx, 'grpCd').dblclick(); await U.W(a, 400);
     const gopts = await U.selectOptions(a);
     await a.keyboard.press('Escape'); await U.W(a, 300);
     R.check('TC-07-03', '검색 조건 그룹 목록에는 미사용 그룹 포함, grid 그룹 선택 목록에는 사용 그룹만', opts.includes('미사용그룹') && opts.includes('전체') && !gopts.includes('미사용그룹') && gopts.includes('기본 그룹') && gopts.includes('관리자 그룹'), { opts, gopts });
   });
   await run('TC-07-02', '사용자 검색', async () => {
-    await a.fill('#keyword', 'u1@'); await a.getByRole('button', { name: '조회' }).click(); await U.W(a, 1000);
-    const r1 = (await U.rows(a, 0)).map((r) => r.cells.email);
-    await a.fill('#keyword', '홍길'); await a.getByRole('button', { name: '조회' }).click(); await U.W(a, 1000);
-    const r2 = (await U.rows(a, 0)).map((r) => r.cells.email);
-    await a.fill('#keyword', ''); await a.selectOption('#grpFilter', 'DEFAULT'); await a.getByRole('button', { name: '조회' }).click(); await U.W(a, 1000);
-    const r3 = (await U.rows(a, 0)).map((r) => r.cells.email).sort();
-    await a.selectOption('#grpFilter', 'OFF_GRP'); await a.getByRole('button', { name: '조회' }).click(); await U.W(a, 1000);
-    const r4 = (await U.rows(a, 0)).length;
-    await a.selectOption('#grpFilter', 'ALL'); await a.getByRole('button', { name: '조회' }).click(); await U.W(a, 1000);
-    R.check('TC-07-02', '검색: 이메일(u1@)·이름(홍길) 부분 일치, 그룹(기본 그룹 2명, 미사용그룹 0명)', r1.join() === 'u1@test.com' && r2.join() === 'admin@example.com' && r3.join() === 'del@test.com,u1@test.com' && r4 === 0, { r1, r2, r3, r4 });
+    const q = async () => { await a.getByRole('button', { name: '조회' }).click(); await U.W(a, 1000); return (await U.rows(a, 0)).map((r) => r.cells.loginId).sort(); };
+    await a.fill('#keyword', 'u1@'); const r1 = await q();
+    await a.fill('#keyword', '홍길'); const r2 = await q();
+    await a.fill('#keyword', 'DELUS'); const r5 = await q();
+    await a.fill('#keyword', ''); await a.selectOption('#grpFilter', 'DEFAULT'); const r3 = await q();
+    await a.selectOption('#grpFilter', 'OFF_GRP'); const r4 = (await q()).length;
+    await a.selectOption('#grpFilter', 'ALL'); await q();
+    R.check('TC-07-02', '검색: 이메일(u1@)·이름(홍길)·아이디 대문자(DELUS) 부분 일치(대소문자 무시), 그룹(기본 그룹 2명, 미사용그룹 0명)', r1.join() === 'testu1' && r2.join() === 'admin' && r5.join() === 'deluser' && r3.join() === 'deluser,testu1' && r4 === 0, { r1, r2, r5, r3, r4 });
   });
   await run('TC-07-04', '이름·그룹 수정 저장', async () => {
     await U.gotoGrid(a, '/users');
-    const i = await U.rowIdx(a, 0, 'email', 'u1@test.com');
-    const upd0 = psql("SELECT upd_dt FROM user_mst WHERE email='u1@test.com'");
+    const i = await U.rowIdx(a, 0, 'loginId', 'testu1');
+    const upd0 = psql("SELECT upd_dt FROM user_mst WHERE login_id='testu1'");
     await U.editText(a, 0, i, 'userNm', '테스트일수정');
     const st = (await U.rows(a, 0))[i].cells._status;
     await U.editSelect(a, 0, i, 'grpCd', '관리자 그룹');
     await U.btn(a, 0, '저장'); await U.W(a, 600);
-    const db = psql("SELECT user_nm||'/'||grp_cd FROM user_mst WHERE email='u1@test.com'");
+    const db = psql("SELECT user_nm||'/'||grp_cd FROM user_mst WHERE login_id='testu1'");
     const rs = await U.rows(a, 0);
-    R.check('TC-07-04', '이름·그룹 수정 → 상태 "수정" → 저장 → DB 반영, 수정일시 갱신, 상태 표시 사라짐', st === '수정' && db === '테스트일수정/ADMIN_GRP' && psql("SELECT upd_dt FROM user_mst WHERE email='u1@test.com'") !== upd0 && rs[i].cells._status === '', { st, db, msg: await U.alertText(a, 0), row: rs[i].cells });
+    R.check('TC-07-04', '이름·그룹 수정 → 상태 "수정" → 저장 → DB 반영, 수정일시 갱신, 상태 표시 사라짐', st === '수정' && db === '테스트일수정/ADMIN_GRP' && psql("SELECT upd_dt FROM user_mst WHERE login_id='testu1'") !== upd0 && rs[i].cells._status === '', { st, db, msg: await U.alertText(a, 0), row: rs[i].cells });
   });
   await run('TC-07-06', '사용자 삭제', async () => {
-    await U.clickRow(a, 0, 'email', 'del@test.com');
+    await U.clickRow(a, 0, 'loginId', 'deluser');
     await U.btn(a, 0, '행 삭제');
-    const i = await U.rowIdx(a, 0, 'email', 'del@test.com');
+    const i = await U.rowIdx(a, 0, 'loginId', 'deluser');
     const st = (await U.rows(a, 0))[i].cells._status;
     await U.btn(a, 0, '저장'); await U.W(a, 600);
-    R.check('TC-07-06', '다른 사용자 행 삭제 → 상태 "삭제" → 저장 → DB에서 삭제, grid에서 사라짐', st === '삭제' && psql("SELECT count(*) FROM user_mst WHERE email='del@test.com'") === '0' && (await U.rowIdx(a, 0, 'email', 'del@test.com')) === -1, st);
+    R.check('TC-07-06', '다른 사용자 행 삭제 → 상태 "삭제" → 저장 → DB에서 삭제, grid에서 사라짐', st === '삭제' && psql("SELECT count(*) FROM user_mst WHERE login_id='deluser'") === '0' && (await U.rowIdx(a, 0, 'loginId', 'deluser')) === -1, st);
   });
   await run('TC-07-08', '이름 검증', async () => {
     await U.gotoGrid(a, '/users');
     const before = snapAll();
-    const i = await U.rowIdx(a, 0, 'email', 'u1@test.com');
+    const i = await U.rowIdx(a, 0, 'loginId', 'testu1');
     const len = await U.typeLen(a, 0, i, 'userNm', 'x'.repeat(101));
     await U.editText(a, 0, i, 'userNm', '');
     await U.btn(a, 0, '저장');
@@ -89,9 +88,9 @@ const path = (p) => new URL(p.url()).pathname;
     await U.gotoGrid(a, '/users');
     a.dialogAnswer = 'dismiss';
     const before = snapAll();
-    await U.clickRow(a, 0, 'email', 'admin@example.com');
+    await U.clickRow(a, 0, 'loginId', 'admin');
     await U.btn(a, 0, '행 삭제');
-    const i = await U.rowIdx(a, 0, 'email', 'admin@example.com');
+    const i = await U.rowIdx(a, 0, 'loginId', 'admin');
     const st = (await U.rows(a, 0))[i].cells._status;
     const m0 = await U.alertText(a, 0);
     await U.btn(a, 0, '저장');
@@ -102,9 +101,9 @@ const path = (p) => new URL(p.url()).pathname;
     a.dialogAnswer = 'accept';
     await U.gotoGrid(a, '/users');
     a.dialogAnswer = 'dismiss';
-    const i = await U.rowIdx(a, 0, 'email', 'admin@example.com');
+    const i = await U.rowIdx(a, 0, 'loginId', 'admin');
     const e = await U.opensEditor(a, 0, i, 'grpCd');
-    const j = await U.rowIdx(a, 0, 'email', 'u1@test.com');
+    const j = await U.rowIdx(a, 0, 'loginId', 'testu1');
     const e2 = await U.opensEditor(a, 0, j, 'grpCd');
     R.check('TC-07-10', '본인 행의 그룹 셀은 편집기가 열리지 않음(다른 사용자 행은 열림)', !e && e2, { own: e, other: e2 });
   });
@@ -119,6 +118,8 @@ const path = (p) => new URL(p.url()).pathname;
     const t = await U.title(a, 1);
     const rs = await U.rows(a, 1);
     const heads = await U.sec(a, 0).locator('.ag-header-cell-text').allInnerTexts();
+    const dheads = await U.sec(a, 1).locator('.ag-header-cell-text').allInnerTexts();
+    R.check('TC-16-07a', '코드 관리 아래 grid 컬럼: 상태·상세코드·상세코드명·코드값·정렬순서·사용여부·비고 (SCR-005, D-032)', dheads.join() === '상태,상세코드,상세코드명,코드값,정렬순서,사용여부,비고', dheads);
     R.check('TC-08-02', '코드 미선택 시 상세코드 [행 추가] 비활성', disabled0);
     R.check('TC-08-01', '코드 REGION 선택 → 아래 grid에 상세코드 6건, 제목 "상세코드 : 지역", 컬럼 상태·코드·코드명·정렬순서·사용여부·비고', t.includes('상세코드 : 지역') && rs.length === 6 && rs[0].cells.dtlCd === 'SEOUL' && heads.join() === '상태,코드,코드명,정렬순서,사용여부,비고', { t, n: rs.length, heads });
     R.check('TC-08-10', '기존 코드 행의 코드 셀은 편집 불가', !(await U.opensEditor(a, 0, await U.rowIdx(a, 0, 'cd', 'REGION'), 'cd')));
@@ -209,12 +210,8 @@ const path = (p) => new URL(p.url()).pathname;
     const l2 = await U.typeLen(a, 0, 0, 'cdNm', 'n'.repeat(101));
     const l3 = await U.typeLen(a, 0, 0, 'rmk', 'r'.repeat(501));
     R.check('TC-08-06', '길이: 코드 51자→50자, 코드명 101자→100자, 비고 501자→500자까지만 입력됨', l1.len === 50 && l2.len === 100 && l3.len === 500, { l1, l2, l3 });
-    await U.cell(a, 0, 0, 'sortOrd').dblclick(); await U.W(a, 300);
-    const inp = U.sec(a, 0).locator('.ag-cell-inline-editing input').first();
-    const type = await inp.getAttribute('type');
-    await inp.focus(); await a.keyboard.type('abc'); const v = await inp.inputValue();
-    await a.keyboard.press('Escape'); await U.W(a, 300);
-    R.check('TC-12-04b', '정렬순서 편집기는 숫자 입력(type=number)이라 "abc"가 입력되지 않음', type === 'number' && !/abc/.test(v), { type, v });
+    const v = await U.typeKeys(a, 0, 0, 'sortOrd', 'abc');
+    R.check('TC-12-04b', '정렬순서 편집기에 "abc" 키 입력 → 들어가지 않음 (R-030, 화면 설계 6장 7항)', v === '', { v });
     await U.btn(a, 0, '행 삭제');
     if (psql("SELECT count(*) FROM cd_mst WHERE cd='OKCODE'") === '1') await api(admin, 'POST', '/api/codes/save', { created: [], updated: [], deleted: [{ cd: 'OKCODE' }] });
   });
@@ -372,10 +369,10 @@ const path = (p) => new URL(p.url()).pathname;
   await run('TC-09-12', '본인 그룹 그룹 관리 저장 권한(화면)', async () => {
     await api(admin, 'POST', '/api/groups/save', { created: [{ grpCd: 'MGR_GRP', grpNm: '그룹관리자', roleCd: 'USER', sortOrd: 6, useYn: true, rmk: '' }], updated: [], deleted: [] });
     await api(admin, 'POST', '/api/groups/MGR_GRP/menus/save', { updated: [{ menuCd: 'SYS', menuDtlCd: 'GRP', readYn: true, saveYn: true }] });
-    await signup('그룹관리자', 'mgr@test.com', 'password1');
-    await api(admin, 'POST', '/api/users/save', { updated: [{ userId: uid('mgr@test.com'), userNm: '그룹관리자', grpCd: 'MGR_GRP' }], deleted: [] });
+    await signup('그룹관리자', 'mgruser', 'password1');
+    await api(admin, 'POST', '/api/users/save', { updated: [{ userId: uid('mgruser'), userNm: '그룹관리자', grpCd: 'MGR_GRP' }], deleted: [] });
     const g = await U.newPage(browser);
-    await U.uiLogin(g, 'mgr@test.com', 'password1');
+    await U.uiLogin(g, 'mgruser', 'password1');
     await U.gotoGrid(g, '/groups');
     await U.clickRow(g, 0, 'grpCd', 'MGR_GRP');
     const rs = await U.rows(g, 1);
@@ -428,19 +425,22 @@ const path = (p) => new URL(p.url()).pathname;
     await U.btn(a, 0, '행 추가');
     await U.editText(a, 0, 0, 'roleCd', 'LV'); await U.editText(a, 0, 0, 'roleNm', 'x');
     const res = {};
-    for (const v of ['0', '10', '-1']) {
+    for (const v of ['0', '10']) {
       await U.editText(a, 0, 0, 'roleLvl', v);
       const shown = (await U.rows(a, 0))[0].cells.roleLvl;
       await U.btn(a, 0, '저장');
       res[v] = { shown, m: await U.alertText(a, 0) };
     }
-    R.check('TC-10-02', '레벨 0·10·-1 → 저장 안 함(오류 행 알림), DB 변경 없음', b0 === snapAll() && Object.values(res).every((x) => x.m.includes('1행')), res);
-    await U.editText(a, 0, 0, 'roleLvl', '1.5');
+    R.check('TC-10-02', '레벨 0·10 → 저장 안 함(오류 행 알림), DB 변경 없음', b0 === snapAll() && Object.values(res).every((x) => x.m.includes('1행')), res);
+    // T-012: R-030으로 소수점·부호는 입력부터 막힘 (1차 TC-10-02b 참고 → D-031·R-030으로 판정)
+    const typed = await U.typeKeys(a, 0, 0, 'roleLvl', '1.5', true);
     const shown = (await U.rows(a, 0))[0].cells.roleLvl;
     await U.btn(a, 0, '저장');
     const m = await U.alertText(a, 0);
     const db = psql("SELECT role_lvl FROM role_mst WHERE role_cd='LV'");
-    R.note('TC-10-02b', '참고(판정 보류): 레벨에 1.5 입력', `셀 표시=${shown}, 저장 메시지="${m}", DB role_lvl=${db || '(없음)'}`);
+    R.check('TC-10-02b', '레벨에 "1.5" 키 입력 → 소수점은 들어가지 않음(입력값 15), 범위 밖이라 저장 시 오류, DB 변경 없음 (R-030, D-031 ①)', !typed.includes('.') && typed === '15' && m.includes('1행') && db === '' && b0 === snapAll(), { typed, shown, m, db });
+    const typedMinus = await U.typeKeys(a, 0, 0, 'roleLvl', '-3');
+    R.check('TC-10-02c', '레벨에 "-3" 키 입력 → 부호(-)는 들어가지 않음 (R-030)', typedMinus === '3', typedMinus);
     if (db) await api(admin, 'POST', '/api/roles/save', { created: [], updated: [], deleted: [{ roleCd: 'LV' }] });
   });
   await run('TC-10-04', '사용 중 롤·본인 롤(화면)', async () => {

@@ -1,10 +1,9 @@
-// T-008 화면 테스트 1: TS-01 ~ TS-06 (Playwright)
-const { psql, reset, api, login, signup, Recorder } = require('./lib');
+// T-008/T-012 화면 테스트 1: TS-01 ~ TS-06 (Playwright). T-012: 아이디 로그인(SCR-001·002)
+const { psql, reset, api, login, signup, uid, Recorder } = require('./lib');
 const U = require('./ui');
 const R = new Recorder('ui1');
 const B = U.BASE;
 const MSG_UNSAVED = '저장하지 않은 변경 사항이 있습니다. 이동할까요?';
-const uid = (email) => Number(psql(`SELECT user_id FROM user_mst WHERE email='${email}'`));
 async function run(id, desc, fn) {
   try { await fn(); } catch (e) { R.check(id, desc, false, 'EXCEPTION ' + String(e.message).slice(0, 400)); }
 }
@@ -13,7 +12,7 @@ const path = (p) => new URL(p.url()).pathname;
 (async () => {
   reset();
   const browser = await U.chromium.launch();
-  const admin = await login('admin@example.com', 'admin1234');
+  const admin = await login('admin', 'admin1234');
 
   // ================= TS-01 =================
   const p = await U.newPage(browser);
@@ -22,35 +21,35 @@ const path = (p) => new URL(p.url()).pathname;
     await p.goto(B + '/signup'); await p.click('button[type=submit]'); await U.W(p);
     const inv = await p.locator('input[aria-invalid=true]').count();
     const txt = await p.locator('form').innerText();
-    R.check('TC-01-01', '회원가입 빈 값 제출 → 4개 항목 필수 오류, DB 변경 없음', inv === 4 && path(p) === '/signup' && psql('SELECT count(*) FROM user_mst') === c0, `invalid=${inv} ${txt.replace(/\n/g, ' | ')}`);
+    R.check('TC-01-01', '회원가입 빈 값 제출 → 필수 4개 항목(아이디·이름·비밀번호·확인) 오류, 이메일(선택)은 오류 아님, DB 변경 없음', inv === 4 && (await p.locator('#email[aria-invalid=true]').count()) === 0 && path(p) === '/signup' && psql('SELECT count(*) FROM user_mst') === c0, `invalid=${inv} ${txt.replace(/\n/g, ' | ')}`);
   });
-  async function signupForm(name, email, pw, pw2) {
+  async function signupForm(loginId, name, email, pw, pw2) {
     await p.goto(B + '/signup');
-    await p.fill('#name', name); await p.fill('#email', email); await p.fill('#password', pw); await p.fill('#passwordConfirm', pw2);
+    await p.fill('#loginId', loginId); await p.fill('#name', name); await p.fill('#email', email); await p.fill('#password', pw); await p.fill('#passwordConfirm', pw2);
     await p.click('button[type=submit]'); await U.W(p, 1000);
   }
   await run('TC-01-02', '회원가입 이메일 형식 오류 → 이메일 오류', async () => {
-    await signupForm('가', 'not-an-email', 'password1', 'password1');
-    R.check('TC-01-02', '회원가입 이메일 형식 오류 → 이메일 항목 오류, 가입 안 됨', await p.locator('#email[aria-invalid=true]').count() === 1 && path(p) === '/signup' && psql("SELECT count(*) FROM user_mst WHERE email='not-an-email'") === '0', await p.locator('form').innerText());
+    await signupForm('fmtmail1', '가', 'not-an-email', 'password1', 'password1');
+    R.check('TC-01-02', '회원가입 이메일 형식 오류 → 이메일 항목 오류, 가입 안 됨', await p.locator('#email[aria-invalid=true]').count() === 1 && path(p) === '/signup' && psql("SELECT count(*) FROM user_mst WHERE login_id='fmtmail1'") === '0', await p.locator('form').innerText());
   });
   await run('TC-01-03', '회원가입 비밀번호 7자 → 오류', async () => {
-    await signupForm('가', 'seven@test.com', 'pass123', 'pass123');
-    R.check('TC-01-03', '회원가입 비밀번호 7자 → 비밀번호 오류, 가입 안 됨', await p.locator('#password[aria-invalid=true]').count() === 1 && psql("SELECT count(*) FROM user_mst WHERE email='seven@test.com'") === '0', await p.locator('form').innerText());
+    await signupForm('seven7', '가', '', 'pass123', 'pass123');
+    R.check('TC-01-03', '회원가입 비밀번호 7자 → 비밀번호 오류, 가입 안 됨', await p.locator('#password[aria-invalid=true]').count() === 1 && psql("SELECT count(*) FROM user_mst WHERE login_id='seven7'") === '0', await p.locator('form').innerText());
   });
   await run('TC-01-04', '회원가입 비밀번호 확인 불일치 → 오류', async () => {
-    await signupForm('가', 'mis@test.com', 'password1', 'password2');
-    R.check('TC-01-04', '회원가입 비밀번호 확인 불일치 → 확인 항목 오류, 가입 안 됨', await p.locator('#passwordConfirm[aria-invalid=true]').count() === 1 && psql("SELECT count(*) FROM user_mst WHERE email='mis@test.com'") === '0', await p.locator('form').innerText());
+    await signupForm('mismatch1', '가', '', 'password1', 'password2');
+    R.check('TC-01-04', '회원가입 비밀번호 확인 불일치 → 확인 항목 오류, 가입 안 됨', await p.locator('#passwordConfirm[aria-invalid=true]').count() === 1 && psql("SELECT count(*) FROM user_mst WHERE login_id='mismatch1'") === '0', await p.locator('form').innerText());
   });
   await run('TC-01-05', '회원가입 정상', async () => {
-    await signupForm('테스트일', 'u1@test.com', 'password1', 'password1');
+    await signupForm('testu1', '테스트일', 'u1@test.com', 'password1', 'password1');
     await U.W(p, 800);
-    R.check('TC-01-05', '회원가입 정상(8자 비밀번호) → 로그인 화면 이동, user_mst 생성', path(p) === '/login' && psql("SELECT user_nm||'/'||grp_cd FROM user_mst WHERE email='u1@test.com'") === '테스트일/DEFAULT', path(p));
+    R.check('TC-01-05', '회원가입 정상(아이디 testu1, 이메일, 8자 비밀번호) → 로그인 화면 이동, user_mst 생성', path(p) === '/login' && psql("SELECT user_nm||'/'||grp_cd||'/'||email FROM user_mst WHERE login_id='testu1'") === '테스트일/DEFAULT/u1@test.com', path(p));
   });
-  await run('TC-01-06', '회원가입 이메일 중복', async () => {
+  await run('TC-01-06', '회원가입 아이디 중복', async () => {
     const c0 = psql('SELECT count(*) FROM user_mst');
-    await signupForm('중복', 'u1@test.com', 'password1', 'password1');
+    await signupForm('testu1', '중복', '', 'password1', 'password1');
     const t = await p.locator('form').innerText();
-    R.check('TC-01-06', '회원가입 이메일 중복 → 오류 표시, 화면 유지, DB 변경 없음', path(p) === '/signup' && psql('SELECT count(*) FROM user_mst') === c0 && /이메일/.test(t) && (await p.locator('[aria-invalid=true], [role=alert]').count()) > 0, t.replace(/\n/g, ' | '));
+    R.check('TC-01-06', '회원가입 아이디 중복(testu1) → 오류 표시, 화면 유지, DB 변경 없음', path(p) === '/signup' && psql('SELECT count(*) FROM user_mst') === c0 && /아이디/.test(t) && (await p.locator('[aria-invalid=true], [role=alert]').count()) > 0, t.replace(/\n/g, ' | '));
   });
   await run('TC-01-19', '링크', async () => {
     await p.goto(B + '/signup'); await p.getByRole('link', { name: '로그인으로 돌아가기' }).click(); await U.W(p, 800);
@@ -61,18 +60,17 @@ const path = (p) => new URL(p.url()).pathname;
   await run('TC-01-08', '로그인 검증', async () => {
     await p.goto(B + '/login'); await p.click('button[type=submit]'); await U.W(p);
     const n = await p.locator('input[aria-invalid=true]').count();
-    await p.fill('#email', 'bad'); await p.fill('#password', 'x'); await p.click('button[type=submit]'); await U.W(p);
-    const e = await p.locator('#email[aria-invalid=true]').count();
-    R.check('TC-01-08', '로그인 빈 값 → 2개 필수 오류, 이메일 형식 오류 → 이메일 오류, 화면 유지', n === 2 && e === 1 && path(p) === '/login', `${n} ${e} ${await p.locator('form').innerText()}`);
+    const ids = await p.locator('input[aria-invalid=true]').evaluateAll((es) => es.map((e) => e.id).sort().join());
+    R.check('TC-01-08', '로그인 빈 값 → 아이디·비밀번호 2개 필수 오류, 화면 유지', n === 2 && ids === 'loginId,password' && path(p) === '/login', `${n} ${ids} ${await p.locator('form').innerText()}`);
   });
-  const MSG = '이메일 또는 비밀번호가 올바르지 않습니다.';
+  const MSG = '아이디 또는 비밀번호가 올바르지 않습니다.';
   await run('TC-01-09', '로그인 비밀번호 틀림', async () => {
-    await p.goto(B + '/login'); await p.fill('#email', 'admin@example.com'); await p.fill('#password', 'wrongpass'); await p.click('button[type=submit]'); await U.W(p, 1000);
+    await p.goto(B + '/login'); await p.fill('#loginId', 'admin'); await p.fill('#password', 'wrongpass'); await p.click('button[type=submit]'); await U.W(p, 1000);
     R.check('TC-01-09', `로그인 비밀번호 틀림 → "${MSG}", 화면 유지`, (await p.locator('form').innerText()).includes(MSG) && path(p) === '/login', await p.locator('form').innerText());
   });
-  await run('TC-01-10', '로그인 없는 이메일', async () => {
-    await p.goto(B + '/login'); await p.fill('#email', 'nobody@test.com'); await p.fill('#password', 'whatever1'); await p.click('button[type=submit]'); await U.W(p, 1000);
-    R.check('TC-01-10', `로그인 없는 이메일 → 같은 문구 "${MSG}"`, (await p.locator('form').innerText()).includes(MSG) && path(p) === '/login', await p.locator('form').innerText());
+  await run('TC-01-10', '로그인 없는 아이디', async () => {
+    await p.goto(B + '/login'); await p.fill('#loginId', 'nobody99'); await p.fill('#password', 'whatever1'); await p.click('button[type=submit]'); await U.W(p, 1000);
+    R.check('TC-01-10', `로그인 없는 아이디 → 같은 문구 "${MSG}"`, (await p.locator('form').innerText()).includes(MSG) && path(p) === '/login', await p.locator('form').innerText());
   });
   await run('TC-01-13', '미로그인 화면 이동', async () => {
     const q = await U.newPage(browser);
@@ -85,7 +83,7 @@ const path = (p) => new URL(p.url()).pathname;
     await q.context().close();
   });
   await run('TC-01-12', '로그아웃', async () => {
-    await U.uiLogin(p, 'admin@example.com', 'admin1234');
+    await U.uiLogin(p, 'admin', 'admin1234');
     await p.getByRole('button', { name: '로그아웃' }).click(); await U.W(p, 1000);
     const a = path(p);
     await p.goto(B + '/codes'); await U.W(p, 500);
@@ -93,8 +91,8 @@ const path = (p) => new URL(p.url()).pathname;
     R.check('TC-01-12', '로그아웃 → /login, 이후 /codes 접근 → /login, API 401', a === '/login' && path(p) === '/login' && r === 401, `${a} ${path(p)} api=${r}`);
   });
   await run('TC-01-16', '비밀번호 변경 검증', async () => {
-    await U.uiLogin(p, 'u1@test.com', 'password1');
-    const h0 = psql("SELECT pwd_hash FROM user_mst WHERE email='u1@test.com'");
+    await U.uiLogin(p, 'testu1', 'password1');
+    const h0 = psql("SELECT pwd_hash FROM user_mst WHERE login_id='testu1'");
     await p.goto(B + '/account/password'); await U.W(p, 800);
     const pg = await p.locator('main').innerText();
     R.check('TC-01-18', '비밀번호 변경 화면에 목업 비밀번호 안내가 없음 (SCR-003)', !pg.includes('목업'), pg.replace(/\n/g, ' | '));
@@ -107,18 +105,18 @@ const path = (p) => new URL(p.url()).pathname;
     const n2 = await p.locator('#newPasswordConfirm[aria-invalid=true]').count();
     const t3 = await sub('wrongpass1', 'newpass123', 'newpass123');
     const n3 = await p.locator('#currentPassword[aria-invalid=true], main [role=alert]').count();
-    R.check('TC-01-16', '비밀번호 변경: 빈 값(3개 오류)·새 비밀번호 7자·확인 불일치·현재 비밀번호 틀림 → 각각 오류, 해시 그대로', n0 === 3 && n1 === 1 && n2 === 1 && n3 >= 1 && psql("SELECT pwd_hash FROM user_mst WHERE email='u1@test.com'") === h0, `${n0} ${n1} ${n2} ${n3} :: ${t3.replace(/\n/g, ' | ')}`);
+    R.check('TC-01-16', '비밀번호 변경: 빈 값(3개 오류)·새 비밀번호 7자·확인 불일치·현재 비밀번호 틀림 → 각각 오류, 해시 그대로', n0 === 3 && n1 === 1 && n2 === 1 && n3 >= 1 && psql("SELECT pwd_hash FROM user_mst WHERE login_id='testu1'") === h0, `${n0} ${n1} ${n2} ${n3} :: ${t3.replace(/\n/g, ' | ')}`);
     const t4 = await sub('password1', 'newpass123', 'newpass123');
-    const changed = psql("SELECT pwd_hash FROM user_mst WHERE email='u1@test.com'") !== h0;
-    const okNew = (await api(null, 'POST', '/api/auth/login', { email: 'u1@test.com', password: 'newpass123' })).status;
-    const okOld = (await api(null, 'POST', '/api/auth/login', { email: 'u1@test.com', password: 'password1' })).status;
+    const changed = psql("SELECT pwd_hash FROM user_mst WHERE login_id='testu1'") !== h0;
+    const okNew = (await api(null, 'POST', '/api/auth/login', { loginId: 'testu1', password: 'newpass123' })).status;
+    const okOld = (await api(null, 'POST', '/api/auth/login', { loginId: 'testu1', password: 'password1' })).status;
     R.check('TC-01-17', '비밀번호 변경 정상 → 해시 변경, 새 비밀번호 로그인 성공·옛 비밀번호 실패', changed && okNew === 200 && okOld !== 200, `${t4.replace(/\n/g, ' | ')} new=${okNew} old=${okOld}`);
   });
 
   // ================= TS-02 =================
   await run('TC-02-02', '가입 사용자 첫 화면', async () => {
     await p.context().clearCookies();
-    await U.uiLogin(p, 'u1@test.com', 'newpass123');
+    await U.uiLogin(p, 'testu1', 'newpass123');
     await U.W(p, 800);
     R.check('TC-02-02', '가입 사용자(DEFAULT) 로그인 → 첫 화면 /codes', path(p) === '/codes', path(p));
     const m = await U.menuText(p);
@@ -131,7 +129,7 @@ const path = (p) => new URL(p.url()).pathname;
 
   // ================= TS-03 =================
   const a = await U.newPage(browser);
-  await U.uiLogin(a, 'admin@example.com', 'admin1234');
+  await U.uiLogin(a, 'admin', 'admin1234');
   await run('TC-03-01', '관리자 메뉴', async () => {
     R.check('TC-03-00', '관리자 로그인 → 첫 허용 화면 /users (SYS 정렬1, USER 정렬1)', path(a) === '/users', path(a));
     const m = await U.menuText(a);
@@ -198,7 +196,7 @@ const path = (p) => new URL(p.url()).pathname;
       const moved = dest === '/' ? path(a) === '/users' : path(a) === dest; // 시스템명(/)은 첫 허용 화면 /users 로
       R.check(id, `미저장 변경 + ${label} → 확인 창, 취소 시 머묾, 확인 시 이동(${dest})`, d1[0] === MSG_UNSAVED && stay && a.dialogs[0] === MSG_UNSAVED && moved, `${d1} stay=${stay} after=${path(a)}`);
       a.dialogAnswer = 'dismiss';
-      if (dest === '/login') await U.uiLogin(a, 'admin@example.com', 'admin1234');
+      if (dest === '/login') await U.uiLogin(a, 'admin', 'admin1234');
     });
   }
   await run('TC-03-08', '변경 없으면 확인 없음', async () => {
@@ -212,11 +210,11 @@ const path = (p) => new URL(p.url()).pathname;
   // ================= TS-04 =================
   await api(admin, 'POST', '/api/groups/save', { created: [{ grpCd: 'RO_GRP', grpNm: '조회 전용 그룹', roleCd: 'USER', sortOrd: 3, useYn: true, rmk: '' }, { grpCd: 'NONE_GRP', grpNm: '권한 없는 그룹', roleCd: 'USER', sortOrd: 4, useYn: true, rmk: '' }], updated: [], deleted: [] });
   await api(admin, 'POST', '/api/groups/RO_GRP/menus/save', { updated: [{ menuCd: 'SYS', menuDtlCd: 'USER', readYn: true, saveYn: false }, { menuCd: 'BASE', menuDtlCd: 'CODE', readYn: true, saveYn: false }] });
-  await signup('조회전용', 'ro@test.com', 'password1');
-  await signup('권한없음', 'none@test.com', 'password1');
-  await api(admin, 'POST', '/api/users/save', { updated: [{ userId: uid('ro@test.com'), userNm: '조회전용', grpCd: 'RO_GRP' }, { userId: uid('none@test.com'), userNm: '권한없음', grpCd: 'NONE_GRP' }], deleted: [] });
+  await signup('조회전용', 'rouser', 'password1');
+  await signup('권한없음', 'noneuser', 'password1');
+  await api(admin, 'POST', '/api/users/save', { updated: [{ userId: uid('rouser'), userNm: '조회전용', grpCd: 'RO_GRP' }, { userId: uid('noneuser'), userNm: '권한없음', grpCd: 'NONE_GRP' }], deleted: [] });
   const ro = await U.newPage(browser);
-  await U.uiLogin(ro, 'ro@test.com', 'password1');
+  await U.uiLogin(ro, 'rouser', 'password1');
   await run('TC-04-01', '조회 없음 메뉴 숨김', async () => {
     R.check('TC-04-02a', '조회 전용 사용자 로그인 → 첫 허용 화면 /users', path(ro) === '/users', path(ro));
     const m = await U.menuText(ro);
@@ -251,7 +249,7 @@ const path = (p) => new URL(p.url()).pathname;
   });
   const none = await U.newPage(browser);
   await run('TC-04-08', '권한 없음 안내', async () => {
-    await U.uiLogin(none, 'none@test.com', 'password1');
+    await U.uiLogin(none, 'noneuser', 'password1');
     const t = await none.locator('main').innerText();
     const m = await U.menuText(none);
     R.check('TC-04-08', '쓸 수 있는 화면이 없는 사용자 → "사용할 수 있는 화면이 없습니다. 관리자에게 문의하세요.", 메뉴 없음', t.includes('사용할 수 있는 화면이 없습니다. 관리자에게 문의하세요.') && m.length === 0, { t, m });
