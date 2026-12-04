@@ -106,6 +106,43 @@ async function typeLen(p, i, idx, col, str) {
   await W(p, 300);
   return n;
 }
+// T-012 (R-030): 편집기를 열고 한 글자씩 키 입력 → 입력란 값을 읽음. commit=true 면 Enter, 아니면 Escape
+async function typeKeys(p, i, idx, col, str, commit = false) {
+  await cell(p, i, idx, col).dblclick();
+  await W(p, 300);
+  const inp = sec(p, i).locator('.ag-cell-inline-editing input').first();
+  if (await inp.count() === 0) throw new Error(`no editor ${col}`);
+  await inp.press('Control+A'); await inp.press('Backspace');
+  await inp.pressSequentially(str, { delay: 20 });
+  const v = await inp.inputValue();
+  await p.keyboard.press(commit ? 'Enter' : 'Escape');
+  await W(p, 400);
+  return v;
+}
+// T-012 (R-030): 편집기에 붙여넣기(ClipboardEvent paste)를 보낸 뒤 값을 읽음. 처음 값(start)을 넣어 둔 뒤 붙여넣음
+async function pasteInto(p, i, idx, col, start, text) {
+  await cell(p, i, idx, col).dblclick();
+  await W(p, 300);
+  const inp = sec(p, i).locator('.ag-cell-inline-editing input').first();
+  if (await inp.count() === 0) throw new Error(`no editor ${col}`);
+  await inp.press('Control+A'); await inp.press('Backspace');
+  if (start) await inp.pressSequentially(start, { delay: 20 });
+  // 실제 붙여넣기: 클립보드에 쓰고 Ctrl+V (권한이 없으면 합성 paste 이벤트)
+  let how = 'ctrl+v';
+  try {
+    await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
+    await p.evaluate((t) => navigator.clipboard.writeText(t), text);
+    await inp.press('Control+V');
+  } catch (e) {
+    how = 'synthetic';
+    await inp.evaluate((el, t) => { const dt = new DataTransfer(); dt.setData('text/plain', t); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }, text);
+  }
+  await W(p, 300);
+  const v = await inp.inputValue();
+  await p.keyboard.press('Escape');
+  await W(p, 300);
+  return { v, how };
+}
 async function navTo(p, group, item) {
   for (let k = 0; k < 4; k++) {
     const link = p.locator('nav a', { hasText: item });
@@ -115,4 +152,4 @@ async function navTo(p, group, item) {
   }
   throw new Error('nav link not found ' + item);
 }
-module.exports = { typeLen, navTo, chk, clickChk, chromium, BASE, W, newPage, uiLogin, sec, gotoGrid, rows, rowIdx, cell, clickRow, opensEditor, editText, editSelect, selectOptions, btn, hasBtn, alertText, title, menuText };
+module.exports = { typeKeys, pasteInto, typeLen, navTo, chk, clickChk, chromium, BASE, W, newPage, uiLogin, sec, gotoGrid, rows, rowIdx, cell, clickRow, opensEditor, editText, editSelect, selectOptions, btn, hasBtn, alertText, title, menuText };
