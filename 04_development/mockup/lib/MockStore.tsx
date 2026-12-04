@@ -7,7 +7,6 @@
 
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import {
-  ADMIN_USER_ID,
   DEFAULT_GRP_CD,
   initialCdDtl,
   initialCdMst,
@@ -28,6 +27,16 @@ import type {
   UserGrp,
   UserMst,
 } from "./types";
+import { getLoginFailLimit } from "./sysConfig";
+
+/** 로그인 결과: 성공 / 실패(아이디·비밀번호 구분 없음) / 잠김 (SCR-001) */
+export type LoginResult = "ok" | "fail" | "locked";
+
+/** 회원가입 결과: 중복 항목 (둘 다 false 면 가입됨) */
+export interface SignupResult {
+  dupLoginId: boolean;
+  dupEmail: boolean;
+}
 
 interface MockStoreValue {
   users: UserMst[];
@@ -40,15 +49,21 @@ interface MockStoreValue {
   menuDtl: MenuDtl[];
   menuUserRole: MenuUserRole[];
   /**
-   * 로그인 흉내 (형식 검증은 화면에서 한다).
-   * - 가짜 사용자 또는 회원가입한 사용자의 이메일이면 그 사용자로 로그인한다 (그룹별 화면 확인용, T-006).
-   * - 그 밖의 이메일이면 관리자 홍길동으로 로그인한다.
-   * 로그인할 사용자가 (삭제되어) 없으면 false.
+   * 로그인 (필수 입력 검증은 화면에서 한다). screen-design.md SCR-001, tech-design.md 3장.
+   * - 아이디는 앞뒤 공백을 없애고 소문자로 바꿔 찾는다. 없는 아이디는 "fail"
+   * - 잠긴 계정은 비밀번호가 맞아도 "locked", 실패 횟수를 더 올리지 않는다
+   * - 비밀번호가 맞으면 실패 횟수를 0으로 되돌리고 로그인한다
+   * - 틀리면 실패 횟수를 1 올리고, 허용 횟수(SYS_CONFIG/LOGIN_FAIL_LIMIT)에 이르면 잠그고 "locked"
    */
-  login: (email: string) => boolean;
+  login: (loginId: string, password: string) => LoginResult;
   logout: () => void;
-  /** 이메일 중복이면 false */
-  signup: (input: { name: string; email: string; password: string }) => boolean;
+  /** 아이디 중복·이메일 중복(대소문자 무시)을 검사하고 기본 그룹으로 추가한다. 형식 검증은 화면에서 한다 */
+  signup: (input: {
+    loginId: string;
+    name: string;
+    email: string;
+    password: string;
+  }) => SignupResult;
   /** 현재 비밀번호가 틀리면 false */
   changePassword: (currentPassword: string, newPassword: string) => boolean;
   setUsers: (next: UserMst[]) => void;
@@ -77,29 +92,45 @@ export function MockStoreProvider({ children }: { children: React.ReactNode }) {
   const currentUser = users.find((u) => u.userId === currentUserId) ?? null;
 
   const login = useCallback(
-    (email: string) => {
-      const e = email.trim().toLowerCase();
-      const known = users.find((u) => u.email.toLowerCase() === e);
-      const target = known ?? users.find((u) => u.userId === ADMIN_USER_ID);
-      if (!target) return false;
-      setCurrentUserId(target.userId);
-      return true;
+    (loginId: string, password: string): LoginResult => {
+      const id = loginId.trim().toLowerCase();
+      const target = users.find((u) => u.loginId === id);
+      if (!target) return "fail";
+      if (target.lockYn) return "locked";
+      if (target.pwd === password) {
+        setUsers(users.map((u) => (u.userId === target.userId ? { ...u, loginFailCnt: 0 } : u)));
+        setCurrentUserId(target.userId);
+        return "ok";
+      }
+      const loginFailCnt = target.loginFailCnt + 1;
+      const lockYn = loginFailCnt >= getLoginFailLimit(cdDtl);
+      setUsers(users.map((u) => (u.userId === target.userId ? { ...u, loginFailCnt, lockYn } : u)));
+      return lockYn ? "locked" : "fail";
     },
-    [users],
+    [users, cdDtl],
   );
   const logout = useCallback(() => setCurrentUserId(null), []);
 
   const signup = useCallback(
-    (input: { name: string; email: string; password: string }) => {
-      const email = input.email.trim().toLowerCase();
-      if (users.some((u) => u.email.toLowerCase() === email)) return false;
+    (input: { loginId: string; name: string; email: string; password: string }): SignupResult => {
+      const loginId = input.loginId.trim();
+      const email = input.email.trim().toLowerCase() || null;
+      const result: SignupResult = {
+        dupLoginId: users.some((u) => u.loginId === loginId),
+        dupEmail: !!email && users.some((u) => u.email?.toLowerCase() === email),
+      };
+      if (result.dupLoginId || result.dupEmail) return result;
       const now = new Date().toISOString();
       const nextId = Math.max(0, ...users.map((u) => u.userId)) + 1;
       setUsers([
         ...users,
         {
           userId: nextId,
+          loginId,
           email,
+          loginFailCnt: 0,
+          lockYn: false,
+          pwdChgDt: now,
           pwd: input.password,
           userNm: input.name.trim(),
           grpCd: DEFAULT_GRP_CD,
@@ -107,7 +138,7 @@ export function MockStoreProvider({ children }: { children: React.ReactNode }) {
           updDt: now,
         },
       ]);
-      return true;
+      return result;
     },
     [users],
   );
@@ -118,7 +149,10 @@ export function MockStoreProvider({ children }: { children: React.ReactNode }) {
       const now = new Date().toISOString();
       setUsers(
         users.map((u) =>
-          u.userId === currentUser.userId ? { ...u, pwd: newPassword, updDt: now } : u,
+          // 비밀번호 변경일시를 지금으로 기록한다. 변경 주기 안내가 사라진다 (R-029)
+          u.userId === currentUser.userId
+            ? { ...u, pwd: newPassword, pwdChgDt: now, updDt: now }
+            : u,
         ),
       );
       return true;

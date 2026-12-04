@@ -9,7 +9,16 @@
  */
 export interface UserMst {
   userId: number;
-  email: string;
+  /** 로그인 아이디: 영문 소문자로 시작하는 영문 소문자+숫자 4~20자 (R-017, D-032) */
+  loginId: string;
+  /** 선택 입력. 입력하지 않았으면 null (D-032) */
+  email: string | null;
+  /** 연속 로그인 실패 횟수 (R-028) */
+  loginFailCnt: number;
+  /** 계정 잠금 (R-028) */
+  lockYn: boolean;
+  /** 비밀번호 마지막 변경일시 (R-029) */
+  pwdChgDt: string;
   pwd: string;
   userNm: string;
   /** 소속 그룹 (user_grp.grp_cd). 2026-12-03 role_cd 대신 사용 (D-023) */
@@ -34,6 +43,8 @@ export interface CdDtl {
   cd: string;
   dtlCd: string;
   dtlCdNm: string;
+  /** 코드값 (설정값 등, D-032). 입력하지 않았으면 "" */
+  cdVal: string;
   sortOrd: number | null;
   useYn: boolean;
   rmk: string;

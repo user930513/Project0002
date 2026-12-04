@@ -12,18 +12,39 @@ import type {
 const T1 = "2026-11-20T09:00:00+09:00";
 const T2 = "2026-11-25T14:30:00+09:00";
 
-/** 관리자 홍길동. 가짜 사용자·회원가입한 사용자가 아닌 이메일로 로그인하면 이 사용자로 들어간다. */
+/** 관리자 홍길동 */
 export const ADMIN_USER_ID = 1;
+
+/** 목업 확인용: 지금보다 months 개월 전 시각 (비밀번호 변경 주기 안내 확인용, T-010) */
+function monthsAgo(months: number): string {
+  const d = new Date();
+  d.setMonth(d.getMonth() - months);
+  return d.toISOString();
+}
 
 function user(
   userId: number,
-  email: string,
+  loginId: string,
+  email: string | null,
   pwd: string,
   userNm: string,
   grpCd: string,
-  updDt = T1,
+  opts: Partial<Pick<UserMst, "updDt" | "loginFailCnt" | "lockYn" | "pwdChgDt">> = {},
 ): UserMst {
-  return { userId, email, pwd, userNm, grpCd, regDt: T1, updDt };
+  return {
+    userId,
+    loginId,
+    email,
+    loginFailCnt: 0,
+    lockYn: false,
+    pwdChgDt: T1,
+    pwd,
+    userNm,
+    grpCd,
+    regDt: T1,
+    updDt: T1,
+    ...opts,
+  };
 }
 
 /** 회원가입한 사용자가 들어가는 기본 그룹 (R-024) */
@@ -32,12 +53,19 @@ export const DEFAULT_GRP_CD = "DEFAULT";
 /**
  * user_mst 가짜 데이터: 관리자 1명 + 일반 사용자 3명.
  * 홍길동은 ADMIN_GRP, 일반 사용자는 DEFAULT. park 은 목업 확인용 VIEWER 그룹 (T-006)
+ * 목업 확인용 상태 (T-010): lee 는 잠긴 상태(실패 5회), kim 은 비밀번호 변경일이 13개월 전(변경 안내 확인용)
  */
 export const initialUsers: UserMst[] = [
-  user(ADMIN_USER_ID, "admin@example.com", "admin1234", "홍길동", "ADMIN_GRP"),
-  user(2, "kim@example.com", "user1234", "김철수", DEFAULT_GRP_CD),
-  user(3, "lee@example.com", "user1234", "이영희", DEFAULT_GRP_CD, T2),
-  user(4, "park@example.com", "user1234", "박민수", "VIEWER"),
+  user(ADMIN_USER_ID, "admin", "admin@example.com", "admin1234", "홍길동", "ADMIN_GRP"),
+  user(2, "kim", "kim@example.com", "user1234", "김철수", DEFAULT_GRP_CD, {
+    pwdChgDt: monthsAgo(13),
+  }),
+  user(3, "lee", "lee@example.com", "user1234", "이영희", DEFAULT_GRP_CD, {
+    updDt: T2,
+    loginFailCnt: 5,
+    lockYn: true,
+  }),
+  user(4, "park", "park@example.com", "user1234", "박민수", "VIEWER"),
 ];
 
 // ---------- 권한 기초 데이터 (data-model.md "권한 기초 데이터", D-026) ----------
@@ -153,12 +181,18 @@ function mst(cd: string, cdNm: string, sortOrd: number, useYn = true, rmk = ""):
   return { cd, cdNm, sortOrd, useYn, rmk, regDt: T1, updDt: T1 };
 }
 
-/** cd_mst 4건 (D-020: 기존 코드그룹 4건, 정렬순서 1~4) */
+/** 시스템 설정 코드 (data-model.md "시스템 설정 코드", D-032) */
+export const SYS_CONFIG_CD = "SYS_CONFIG";
+
+/**
+ * cd_mst 5건: D-020 의 기존 코드그룹 4건(정렬순서 1~4) + 시스템 설정 SYS_CONFIG(정렬 5, D-032)
+ */
 export const initialCdMst: CdMst[] = [
   mst("USER_STATUS", "사용자 상태", 1),
   mst("ORDER_STATUS", "주문 상태", 2),
   mst("PAY_METHOD", "결제 수단", 3),
   mst("REGION", "지역", 4, true, "광역 단위"),
+  mst(SYS_CONFIG_CD, "시스템 설정", 5),
 ];
 
 function dtl(
@@ -168,11 +202,12 @@ function dtl(
   sortOrd: number,
   useYn = true,
   rmk = "",
+  cdVal = "",
 ): CdDtl {
-  return { cd, dtlCd, dtlCdNm, sortOrd, useYn, rmk, regDt: T1, updDt: T1 };
+  return { cd, dtlCd, dtlCdNm, cdVal, sortOrd, useYn, rmk, regDt: T1, updDt: T1 };
 }
 
-/** cd_dtl 18건 (D-020: 기존 상세코드 18건) */
+/** cd_dtl 20건: D-020 의 기존 상세코드 18건 + 시스템 설정 2건(D-032) */
 export const initialCdDtl: CdDtl[] = [
   dtl("USER_STATUS", "ACTIVE", "활성", 1),
   dtl("USER_STATUS", "LOCKED", "잠김", 2),
@@ -195,4 +230,7 @@ export const initialCdDtl: CdDtl[] = [
   dtl("REGION", "INCHEON", "인천", 4),
   dtl("REGION", "GWANGJU", "광주", 5),
   dtl("REGION", "DAEJEON", "대전", 6),
+
+  dtl(SYS_CONFIG_CD, "LOGIN_FAIL_LIMIT", "로그인 실패 허용 횟수", 1, true, "", "5"),
+  dtl(SYS_CONFIG_CD, "PWD_CHG_CYCLE", "비밀번호 변경 주기(개월)", 2, true, "", "12"),
 ];
