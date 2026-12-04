@@ -4,6 +4,8 @@ import {
   type SaveRowError,
   type SaveSection,
   CD_HAS_DTL,
+  CD_VAL_MAX_LENGTH,
+  CD_VAL_TOO_LONG,
   codeFieldIssues,
 } from "../codeRules";
 import { pgErrorCode, withTransaction } from "./db";
@@ -372,6 +374,13 @@ export function parseText(v: unknown): unknown {
   return typeof v === "string" ? v.trim() : INVALID;
 }
 
+/** 선택 입력 문자열 (비고와 같은 처리): 없거나 빈 값이면 null, 문자열이 아니면 INVALID */
+export function parseOptionalText(v: unknown): unknown {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "string") return INVALID;
+  return v.trim() === "" ? null : v;
+}
+
 // ---------- 테이블별 설정: 코드 관리 (SCR-005) ----------
 
 export const cdMstSpec: CodeTableSpec<import("../types").CdMst> = {
@@ -401,11 +410,14 @@ export const cdDtlSpec: CodeTableSpec<import("../types").CdDtl> = {
   keyField: "dtlCd",
   nameField: "dtlCdNm",
   labels: { keyLabel: "상세코드", nameLabel: "상세코드명", hasSortOrder: true },
-  columns: "cd, dtl_cd, dtl_cd_nm, sort_ord, use_yn, rmk, reg_dt, upd_dt",
+  // 코드값: 선택, 최대 100자. 시스템 설정값 등에 쓴다 (D-032)
+  extras: [{ field: "cdVal", col: "cd_val", parse: parseOptionalText }],
+  columns: "cd, dtl_cd, dtl_cd_nm, cd_val, sort_ord, use_yn, rmk, reg_dt, upd_dt",
   toApi: (r) => ({
     cd: String(r.cd),
     dtlCd: String(r.dtl_cd),
     dtlCdNm: String(r.dtl_cd_nm),
+    cdVal: (r.cd_val as string | null) ?? "",
     sortOrd: Number(r.sort_ord),
     useYn: Boolean(r.use_yn),
     rmk: (r.rmk as string | null) ?? "",
@@ -413,6 +425,17 @@ export const cdDtlSpec: CodeTableSpec<import("../types").CdDtl> = {
     updDt: iso(r.upd_dt),
   }),
   fkMessage: CD_NOT_FOUND_MESSAGE,
+  async check(ctx) {
+    for (const [section, list] of [
+      ["created", ctx.created],
+      ["updated", ctx.updated],
+    ] as const) {
+      for (const { index, row } of list) {
+        const v = row.extra.cdVal;
+        if (typeof v === "string" && v.length > CD_VAL_MAX_LENGTH) ctx.push(section, index, row.key, CD_VAL_TOO_LONG);
+      }
+    }
+  },
 };
 
 /** 상세코드 저장 범위: 코드 아래 */

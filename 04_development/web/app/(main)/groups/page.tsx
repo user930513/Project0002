@@ -91,9 +91,13 @@ function emptyPerm(): GroupMenuPerm {
   };
 }
 
-/** GET /api/groups: 그룹 목록과 그룹별 소속 사용자 수 */
-async function fetchGroups(keyword: string): Promise<{ groups: UserGrp[]; userCounts: Map<string, number> }> {
-  const res = await apiRequest<{ items: UserGrpWithCount[] }>(`/api/groups?${new URLSearchParams({ keyword })}`);
+/** GET /api/groups: 그룹 목록과 그룹별 소속 사용자 수. roleFilter: "ALL" 또는 롤코드 */
+async function fetchGroups(
+  keyword: string,
+  roleFilter: string,
+): Promise<{ groups: UserGrp[]; userCounts: Map<string, number> }> {
+  const params = new URLSearchParams({ keyword, roleCd: roleFilter === "ALL" ? "" : roleFilter });
+  const res = await apiRequest<{ items: UserGrpWithCount[] }>(`/api/groups?${params}`);
   const userCounts = new Map<string, number>();
   const groups = res.items.map(({ userCount, ...g }) => {
     userCounts.set(g.grpCd, userCount);
@@ -132,6 +136,8 @@ export default function GroupsPage() {
   const detailRef = useRef<AgGridReact<PermRow>>(null);
 
   const [keyword, setKeyword] = useState("");
+  /** 검색 조건 롤: "ALL" 또는 롤코드. 콤보에는 미사용 롤도 나온다 (R-031) */
+  const [roleFilter, setRoleFilter] = useState("ALL");
   const [masterMessage, setMasterMessage] = useState<GridMessage | null>(null);
   const [detailMessage, setDetailMessage] = useState<GridMessage | null>(null);
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
@@ -165,7 +171,7 @@ export default function GroupsPage() {
   useEffect(() => {
     if (initialLoadRef.current) return;
     initialLoadRef.current = true;
-    Promise.all([fetchGroups(""), fetchRoles()])
+    Promise.all([fetchGroups("", "ALL"), fetchRoles()])
       .then(([{ groups, userCounts: counts }, rs]) => {
         setRoles(rs);
         applyLoaded(groups, counts);
@@ -307,7 +313,10 @@ export default function GroupsPage() {
       return;
     }
     try {
-      const [{ groups, userCounts: counts }, rs] = await Promise.all([fetchGroups(keyword), fetchRoles()]);
+      const [{ groups, userCounts: counts }, rs] = await Promise.all([
+        fetchGroups(keyword, roleFilter),
+        fetchRoles(),
+      ]);
       detailLoadSeq.current += 1; // 조회 전에 요청한 화면 권한 응답은 버린다
       setRoles(rs);
       applyLoaded(groups, counts);
@@ -318,7 +327,7 @@ export default function GroupsPage() {
     } catch (e) {
       setMasterMessage(loadErrorToMessage(e));
     }
-  }, [master.hasChanges, detail, keyword, applyLoaded]);
+  }, [master.hasChanges, detail, keyword, roleFilter, applyLoaded]);
 
   /** 저장된 그룹을 삭제할 수 없는 이유 (없으면 null) */
   const deleteBlockedReason = useCallback(
@@ -575,6 +584,22 @@ export default function GroupsPage() {
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
         />
+        <label className={styles.searchLabel} htmlFor="roleFilter">
+          롤
+        </label>
+        <select
+          id="roleFilter"
+          className={styles.searchSelect}
+          value={roleFilter}
+          onChange={(e) => setRoleFilter(e.target.value)}
+        >
+          <option value="ALL">전체</option>
+          {roles.map((r) => (
+            <option key={r.roleCd} value={r.roleCd}>
+              {r.roleNm}
+            </option>
+          ))}
+        </select>
         <span className={styles.spacer} />
         <button type="submit" className={styles.primaryButton}>
           조회

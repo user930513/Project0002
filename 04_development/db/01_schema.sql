@@ -1,6 +1,7 @@
 -- 기본 템플릿 스키마 (03_design/data-model.md 기준, D-017·D-018·D-023)
 -- 여러 번 실행해도 안전하도록 IF EXISTS / IF NOT EXISTS 사용
--- 이미 있는 테이블은 건드리지 않는다. 예전 구조의 user_mst(role_cd)는 03_migrate_user_grp.sql 이 grp_cd 로 옮긴다.
+-- 이미 있는 테이블은 건드리지 않는다. 예전 구조의 user_mst(role_cd)는 03_migrate_user_grp.sql 이 grp_cd 로 옮기고,
+-- 이메일 로그인 구조의 user_mst·cd_dtl 은 04_migrate_login_id.sql 이 새 컬럼을 넣는다.
 
 SET client_min_messages = warning;
 
@@ -35,17 +36,33 @@ CREATE TABLE IF NOT EXISTS user_grp (
 );
 
 -- 사용자 마스터. 사용자가 있는 그룹은 삭제 불가 (R-021, R-024)
+-- 로그인 아이디(R-017), 이메일 선택(값이 있으면 대소문자 무시 UNIQUE), 로그인 실패 잠금(R-028), 비밀번호 변경일(R-029) (D-032)
+-- 제약 이름을 정해 두어 예전 구조에서 옮긴 DB(03_migrate_user_grp.sql, 04_migrate_login_id.sql)와 같은 이름이 되게 한다
 CREATE TABLE IF NOT EXISTS user_mst (
-  user_id  bigserial    PRIMARY KEY,
-  email    varchar(255) NOT NULL UNIQUE,
-  pwd_hash varchar(255) NOT NULL,
-  user_nm  varchar(100) NOT NULL,
-  grp_cd   varchar(50)  NOT NULL DEFAULT 'DEFAULT',
-  reg_dt   timestamptz  NOT NULL DEFAULT now(),
-  upd_dt   timestamptz  NOT NULL DEFAULT now(),
-  -- 이름을 정해 두어 예전 구조에서 옮긴 DB(03_migrate_user_grp.sql)와 같은 이름이 되게 한다
+  user_id        bigserial    PRIMARY KEY,
+  login_id       varchar(20)  NOT NULL,
+  email          varchar(255),
+  login_fail_cnt integer      NOT NULL DEFAULT 0,
+  lock_yn        boolean      NOT NULL DEFAULT false,
+  pwd_chg_dt     timestamptz  NOT NULL DEFAULT now(),
+  pwd_hash       varchar(255) NOT NULL,
+  user_nm        varchar(100) NOT NULL,
+  grp_cd         varchar(50)  NOT NULL DEFAULT 'DEFAULT',
+  reg_dt         timestamptz  NOT NULL DEFAULT now(),
+  upd_dt         timestamptz  NOT NULL DEFAULT now(),
+  CONSTRAINT user_mst_login_id_key UNIQUE (login_id),
+  CONSTRAINT user_mst_login_id_check CHECK (login_id ~ '^[a-z][a-z0-9]{3,19}$'),
   CONSTRAINT user_mst_grp_cd_fkey FOREIGN KEY (grp_cd) REFERENCES user_grp (grp_cd) ON DELETE RESTRICT
 );
+-- 이메일: 값이 있을 때만 대소문자 무시 UNIQUE (NULL 은 여러 건 가능). 예전 구조의 DB 에는 04_migrate_login_id.sql 이 만든다
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = 'user_mst' AND column_name = 'login_id') THEN
+    CREATE UNIQUE INDEX IF NOT EXISTS user_mst_email_lower_key ON user_mst (lower(email));
+  END IF;
+END
+$$;
 
 -- 대메뉴 (R-025). 소메뉴가 있으면 삭제 불가
 CREATE TABLE IF NOT EXISTS menu_mst (
@@ -96,11 +113,12 @@ CREATE TABLE IF NOT EXISTS cd_mst (
   upd_dt   timestamptz  NOT NULL DEFAULT now()
 );
 
--- 코드 상세. 상세코드가 있으면 코드(cd_mst) 삭제 불가
+-- 코드 상세. 상세코드가 있으면 코드(cd_mst) 삭제 불가. cd_val 은 코드값(설정값 등, D-032)
 CREATE TABLE IF NOT EXISTS cd_dtl (
   cd        varchar(50)  NOT NULL REFERENCES cd_mst (cd) ON DELETE RESTRICT,
   dtl_cd    varchar(50)  NOT NULL,
   dtl_cd_nm varchar(100) NOT NULL,
+  cd_val    varchar(100),
   sort_ord  integer      NOT NULL DEFAULT 0,
   use_yn    boolean      NOT NULL DEFAULT true,
   rmk       varchar(500),
@@ -108,3 +126,7 @@ CREATE TABLE IF NOT EXISTS cd_dtl (
   upd_dt    timestamptz  NOT NULL DEFAULT now(),
   PRIMARY KEY (cd, dtl_cd)
 );
+
+-- 이메일 로그인 구조(T-007)의 DB 에서 옮길 때: 코드값 컬럼 추가 (D-032). 이미 있으면 건너뛴다.
+-- 02_seed.sql 의 시스템 설정 코드가 이 컬럼을 쓰므로 여기서 넣는다. 옮긴 DB 에서는 이 컬럼이 맨 끝에 붙는다
+ALTER TABLE cd_dtl ADD COLUMN IF NOT EXISTS cd_val varchar(100);

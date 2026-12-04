@@ -13,3 +13,6 @@ export function userNmIssue(userNm: unknown): string | null {
   if (nm.length > USER_NM_MAX_LENGTH) return `이름은 최대 ${USER_NM_MAX_LENGTH}자입니다.`;
   return null;
 }
+
+/** 잠금 칸은 잠긴 계정을 "정상"으로 바꾸는 것(잠금 해제)만 된다. 관리자가 잠그는 기능은 없다 (R-028, D-033) */
+export const LOCK_ONLY_RELEASE = "잠금은 정상으로 바꾸는 것(잠금 해제)만 할 수 있습니다.";

@@ -17,6 +17,8 @@ import {
   type ColDef,
   type EditableCallbackParams,
   type GridApi,
+  type ICellEditorComp,
+  type ICellEditorParams,
   type ValueFormatterParams,
 } from "ag-grid-community";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "./api";
@@ -196,17 +198,104 @@ export function textColumn<T>(
   };
 }
 
-export function sortOrderColumn<T>(): ColDef<EditRow<T>> {
+// ---------- 정수 칸 (screen-design.md 6장 7번, R-030) ----------
+
+const DIGITS_RE = /^\d*$/;
+
+/**
+ * 정수 칸 편집기: 숫자(0~9)만 들어간다. 소수점·부호(-)·문자는 키 입력과 붙여넣기 모두 막는다.
+ * 범위(정렬순서 0 이상 최대 9자리, 롤 레벨 1~9)는 편집기가 자르거나 고치지 않고 저장할 때 검사한다 (D-031).
+ * 빈 칸은 null 로 돌려준다.
+ */
+export class IntegerCellEditor implements ICellEditorComp {
+  private input!: HTMLInputElement;
+  private lastValid = "";
+  private selectAllOnFocus = true;
+
+  init(params: ICellEditorParams): void {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.inputMode = "numeric";
+    input.autocomplete = "off";
+    input.className = "ag-input-field-input ag-text-field-input";
+    input.style.width = "100%";
+    input.style.height = "100%";
+    input.style.textAlign = "right";
+
+    // 셀에서 키를 눌러 편집을 시작한 경우: 숫자면 그 숫자로 시작, 지우기 키면 빈 칸, 그 밖의 키는 무시
+    const key = params.eventKey;
+    const original =
+      params.value === null || params.value === undefined ? "" : String(params.value);
+    let start = DIGITS_RE.test(original) ? original : "";
+    if (key === "Backspace" || key === "Delete") {
+      start = "";
+      this.selectAllOnFocus = false;
+    } else if (key && /^\d$/.test(key)) {
+      start = key;
+      this.selectAllOnFocus = false;
+    }
+    input.value = start;
+    this.lastValid = start;
+
+    // 키 입력·IME·끌어놓기: 숫자가 아닌 글자가 들어가는 입력은 취소한다
+    input.addEventListener("beforeinput", (e) => {
+      if (e.inputType === "insertFromPaste") return; // 붙여넣기는 아래 paste 에서 처리
+      if (e.data !== null && !/^\d*$/.test(e.data)) e.preventDefault();
+    });
+    // 붙여넣기: 앞뒤 공백을 뺀 내용이 모두 숫자일 때만 넣고, 아니면 넣지 않는다 (값을 고치지 않음)
+    input.addEventListener("paste", (e) => {
+      e.preventDefault();
+      const text = (e.clipboardData?.getData("text") ?? "").trim();
+      if (!/^\d+$/.test(text)) return;
+      const from = input.selectionStart ?? input.value.length;
+      const to = input.selectionEnd ?? input.value.length;
+      input.setRangeText(text, from, to, "end");
+      this.lastValid = input.value;
+    });
+    // 그래도 숫자가 아닌 글자가 들어오면(취소할 수 없는 IME 조합 등) 마지막 올바른 값으로 되돌린다
+    input.addEventListener("input", () => {
+      if (DIGITS_RE.test(input.value)) this.lastValid = input.value;
+      else input.value = this.lastValid;
+    });
+    this.input = input;
+  }
+
+  getGui(): HTMLElement {
+    return this.input;
+  }
+
+  afterGuiAttached(): void {
+    this.input.focus();
+    if (this.selectAllOnFocus) this.input.select();
+    else this.input.setSelectionRange(this.input.value.length, this.input.value.length);
+  }
+
+  getValue(): number | null {
+    const v = DIGITS_RE.test(this.input.value) ? this.input.value : this.lastValid;
+    return v === "" ? null : Number(v);
+  }
+}
+
+/** 정수 칸 공통 컬럼 (롤 레벨, 모든 grid 의 정렬순서). 숫자만 입력된다 (R-030) */
+export function integerColumn<T>(
+  headerName: string,
+  field: string,
+  opts: Partial<ColDef<EditRow<T>>> = {},
+): ColDef<EditRow<T>> {
   return {
-    headerName: "정렬순서",
-    field: "sortOrd" as ColDef<EditRow<T>>["field"],
+    headerName,
+    field: field as ColDef<EditRow<T>>["field"],
     width: 100,
-    cellEditor: "agNumberCellEditor",
-    cellEditorParams: { precision: 0 },
+    cellEditor: IntegerCellEditor,
     cellDataType: "number",
     type: "rightAligned",
     editable: editableFor<T>(),
+    ...opts,
   };
+}
+
+export function sortOrderColumn<T>(): ColDef<EditRow<T>> {
+  return integerColumn<T>("정렬순서", "sortOrd");
 }
 
 /** 오류 행 강조용 rowClassRules */

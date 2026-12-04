@@ -66,8 +66,11 @@ const ALL: ScreenPermission = { read: true, save: true };
 /** 로그인 사용자의 그룹·롤 (요청마다 DB 에서 읽는다) */
 export interface UserAuth {
   userId: number;
-  email: string;
+  loginId: string;
+  email: string | null;
   userNm: string;
+  /** 비밀번호 마지막 변경일시 (R-029) */
+  pwdChgDt: Date;
   grpCd: string;
   /** 그룹이 없으면 null (FK 가 있어 보통은 없을 수 없다) */
   grpNm: string | null;
@@ -80,7 +83,7 @@ export interface UserAuth {
 /** 사용자 → 그룹 → 롤 (tech-design.md 3장). 사용자가 없으면 null */
 export async function loadUserAuth(db: Db, userId: number): Promise<UserAuth | null> {
   const { rows } = await db.query(
-    `SELECT u.user_id, u.email, u.user_nm, u.grp_cd, g.grp_nm, g.use_yn AS grp_use_yn,
+    `SELECT u.user_id, u.login_id, u.email, u.user_nm, u.pwd_chg_dt, u.grp_cd, g.grp_nm, g.use_yn AS grp_use_yn,
             g.role_cd, r.role_lvl, r.use_yn AS role_use_yn
      FROM user_mst u
      LEFT JOIN user_grp g ON g.grp_cd = u.grp_cd
@@ -92,8 +95,10 @@ export async function loadUserAuth(db: Db, userId: number): Promise<UserAuth | n
   if (!r) return null;
   return {
     userId: Number(r.user_id),
-    email: String(r.email),
+    loginId: String(r.login_id),
+    email: r.email ?? null,
     userNm: String(r.user_nm),
+    pwdChgDt: r.pwd_chg_dt,
     grpCd: String(r.grp_cd),
     grpNm: r.grp_nm ?? null,
     grpUseYn: r.grp_use_yn ?? null,

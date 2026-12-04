@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRefreshSession } from "@/components/AppShell";
 import PageTitle from "@/components/PageTitle";
 import TextField from "@/components/TextField";
 import styles from "@/components/Form.module.css";
@@ -9,8 +10,12 @@ import { PASSWORD_MIN_LENGTH } from "@/lib/validation";
 
 type Errors = { currentPassword?: string; newPassword?: string; newPasswordConfirm?: string };
 
-/** SCR-003 비밀번호 변경. POST /api/auth/password 에서 현재 비밀번호를 확인한 뒤 바꾼다. */
+/**
+ * SCR-003 비밀번호 변경. POST /api/auth/password 에서 현재 비밀번호를 확인한 뒤 바꾼다.
+ * 바꾸면 비밀번호 변경일시가 지금으로 기록되므로, 현재 사용자를 다시 읽어 변경 주기 안내를 없앤다 (R-029)
+ */
 export default function PasswordPage() {
+  const refreshSession = useRefreshSession();
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
@@ -57,6 +62,7 @@ export default function PasswordPage() {
     setNewPassword("");
     setNewPasswordConfirm("");
     setDone(true);
+    void refreshSession();
   }
 
   return (

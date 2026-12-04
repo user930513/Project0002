@@ -11,12 +11,12 @@ export const SESSION_COOKIE = "bt_session";
 export const SESSION_MAX_AGE_SEC = 8 * 60 * 60;
 
 /**
- * 쿠키에 담는 로그인 사용자 (user_mst 의 user_id, email, user_nm).
+ * 쿠키에 담는 로그인 사용자 (user_mst 의 user_id, login_id, user_nm).
  * 권한(그룹·롤·화면 권한)은 쿠키에 담지 않고 요청마다 DB 에서 확인한다 (tech-design.md 3장, lib/server/permission.ts).
  */
 export interface SessionUser {
   userId: number;
-  email: string;
+  loginId: string;
   userNm: string;
 }
 
@@ -47,8 +47,8 @@ export function readSessionValue(value: string | undefined | null): SessionUser 
   try {
     const p = JSON.parse(Buffer.from(data, "base64url").toString("utf8")) as Partial<SessionPayload>;
     if (typeof p.exp !== "number" || p.exp <= Math.floor(Date.now() / 1000)) return null;
-    if (typeof p.userId !== "number" || typeof p.email !== "string" || typeof p.userNm !== "string") return null;
-    return { userId: p.userId, email: p.email, userNm: p.userNm };
+    if (typeof p.userId !== "number" || typeof p.loginId !== "string" || typeof p.userNm !== "string") return null;
+    return { userId: p.userId, loginId: p.loginId, userNm: p.userNm };
   } catch {
     return null;
   }
