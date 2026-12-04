@@ -128,6 +128,16 @@ const bannerText = (n) => `비밀번호를 변경한 지 ${n}개월이 지났습
     R.check('TC-15-22', '사용자 관리 잠금 검색 콤보(전체/잠김/정상): 잠김 → 잠긴 사용자(uisess1)만, 정상 → 나머지, 전체 → 모두 (SCR-004, R-031)', opts.join() === '전체,잠김,정상' && lk === psql("SELECT string_agg(login_id, ',' ORDER BY login_id) FROM user_mst WHERE lock_yn") && lk === 'uisess1' && nm === psql("SELECT string_agg(login_id, ',' ORDER BY login_id) FROM user_mst WHERE NOT lock_yn") && al === psql("SELECT string_agg(login_id, ',' ORDER BY login_id) FROM user_mst"), { opts, lk, nm, al });
   });
 
+  await run('TC-15-24', '잠긴 행 이름만 수정', async () => {
+    a.dialogAnswer = 'accept'; await U.gotoGrid(a, '/users'); a.dialogAnswer = 'dismiss';
+    const i = await U.rowIdx(a, 0, 'loginId', 'uisess1');
+    await U.editText(a, 0, i, 'userNm', '세션화면수정');
+    await U.btn(a, 0, '저장'); await U.W(a, 800);
+    const db = psql("SELECT user_nm||'|'||login_fail_cnt||'|'||lock_yn FROM user_mst WHERE login_id='uisess1'");
+    const row = (await U.rows(a, 0)).find((r) => r.cells.loginId === 'uisess1').cells;
+    R.check('TC-15-24', '잠긴 사용자 행에서 이름만 고쳐 저장 → 이름만 바뀌고 잠금·실패 횟수 그대로(grid "잠김") (D-036)', db === '세션화면수정|5|true' && row.lockYn === '잠김', { db, row, msg: await U.alertText(a, 0) });
+  });
+
   // ================= TS-16 설정값: 코드 관리 코드값 칸 (화면) =================
   await run('TC-16-11', '코드값 칸', async () => {
     a.dialogAnswer = 'accept'; await U.gotoGrid(a, '/codes'); a.dialogAnswer = 'dismiss';
@@ -182,6 +192,18 @@ const bannerText = (n) => `비밀번호를 변경한 지 ${n}개월이 지났습
     const ba = await banner(a);
     R.check('TC-17-13', `PWD_CHG_CYCLE=3, 마지막 변경 4개월 전 → "${bannerText(3)}"(개월 수는 설정값), 변경한 지 얼마 안 된 관리자는 안내 없음 (SCR-001 R-029)`, b === bannerText(3) && ba === '', { b, ba });
     await api(admin, 'POST', '/api/codes/SYS_CONFIG/details/save', { created: [], updated: [{ dtlCd: 'PWD_CHG_CYCLE', dtlCdNm: '비밀번호 변경 주기(개월)', cdVal: '12', sortOrd: Number(psql("SELECT sort_ord FROM cd_dtl WHERE dtl_cd='PWD_CHG_CYCLE'")), useYn: true, rmk: psql("SELECT coalesce(rmk,'') FROM cd_dtl WHERE dtl_cd='PWD_CHG_CYCLE'") }], deleted: [] });
+  });
+
+  await run('TC-17-14', '쓸 수 있는 화면 없는 사용자 안내', async () => {
+    await api(admin, 'POST', '/api/groups/save', { created: [{ grpCd: 'NONE_GRP', grpNm: '권한 없는 그룹', roleCd: 'USER', sortOrd: 4, useYn: true, rmk: '' }], updated: [], deleted: [] });
+    await signup('권한없음', 'noneuser', PW);
+    await api(admin, 'POST', '/api/users/save', { updated: [{ userId: uid('noneuser'), userNm: '권한없음', grpCd: 'NONE_GRP' }], deleted: [] });
+    psql("UPDATE user_mst SET pwd_chg_dt = now() - interval '13 months' WHERE login_id='noneuser'");
+    const n = await U.newPage(browser);
+    await U.uiLogin(n, 'noneuser', PW);
+    const b = await banner(n); const t = await n.locator('main').innerText();
+    R.check('TC-17-14', '쓸 수 있는 화면이 없는 사용자도 변경 주기가 지나면 안내 표시("사용할 수 있는 화면이 없습니다" 화면) (SCR-001 R-029 모든 화면)', b === bannerText(12) && t.includes('사용할 수 있는 화면이 없습니다. 관리자에게 문의하세요.'), { b, t });
+    await n.context().close();
   });
 
   // ================= TS-18 정수·콤보 (화면) =================
