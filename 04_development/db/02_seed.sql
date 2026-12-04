@@ -1,7 +1,8 @@
 -- 기초 데이터
 -- 1) 권한 기초 데이터 (data-model.md "권한 기초 데이터", D-026. 롤·그룹 정렬순서는 D-029)
 -- 2) 샘플 데이터 (D-020: 예전 코드그룹 4건 → cd_mst, 예전 상세코드 18건 → cd_dtl)
--- 정렬순서와 순서는 승인된 3차 목업(04_development/mockup/lib/mockData.ts)과 같다.
+-- 3) 시스템 설정 코드 (data-model.md "시스템 설정 코드", D-032: SYS_CONFIG 의 LOGIN_FAIL_LIMIT=5, PWD_CHG_CYCLE=12)
+-- 정렬순서와 순서는 승인된 4차 목업(04_development/mockup/lib/mockData.ts)과 같다.
 -- 목업 확인용 VIEWER 그룹은 넣지 않는다.
 -- user_mst(개발용 관리자)는 setup.sh 가 비밀번호 해시를 만들어 넣는다.
 -- 이미 있는 행은 건너뛴다.
@@ -65,4 +66,16 @@ INSERT INTO cd_dtl (cd, dtl_cd, dtl_cd_nm, sort_ord, use_yn, rmk) VALUES
   ('REGION',       'INCHEON',   '인천',     4, true,  NULL),
   ('REGION',       'GWANGJU',   '광주',     5, true,  NULL),
   ('REGION',       'DAEJEON',   '대전',     6, true,  NULL)
+ON CONFLICT DO NOTHING;
+
+-- ---------- 시스템 설정 코드 (D-032) ----------
+-- 값(cd_val)이 없거나 1 이상의 정수가 아니면(행 삭제·미사용, SYS_CONFIG 코드 미사용 포함) 서버는 기본값(5회, 12개월)을 쓴다 (D-034)
+
+INSERT INTO cd_mst (cd, cd_nm, sort_ord, use_yn, rmk) VALUES
+  ('SYS_CONFIG', '시스템 설정', 5, true, NULL)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO cd_dtl (cd, dtl_cd, dtl_cd_nm, cd_val, sort_ord, use_yn, rmk) VALUES
+  ('SYS_CONFIG', 'LOGIN_FAIL_LIMIT', '로그인 실패 허용 횟수',    '5',  1, true, NULL),
+  ('SYS_CONFIG', 'PWD_CHG_CYCLE',    '비밀번호 변경 주기(개월)', '12', 2, true, NULL)
 ON CONFLICT DO NOTHING;
