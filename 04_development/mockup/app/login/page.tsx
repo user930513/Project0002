@@ -6,34 +6,38 @@ import { useState } from "react";
 import MockBanner from "@/components/MockBanner";
 import TextField from "@/components/TextField";
 import styles from "@/components/Form.module.css";
-import { useMockStore } from "@/lib/MockStore";
-import { isBlank, isEmail } from "@/lib/validation";
+import { type LoginResult, useMockStore } from "@/lib/MockStore";
+import { isBlank } from "@/lib/validation";
+
+const LOGIN_FAILED = "아이디 또는 비밀번호가 올바르지 않습니다.";
+const ACCOUNT_LOCKED = "로그인 실패 횟수를 초과하여 계정이 잠겼습니다. 관리자에게 문의하세요.";
 
 /**
- * SCR-001 로그인. 목업이므로 형식 검증만 하고(비밀번호는 비교하지 않음) 통과하면 로그인한다.
- * 가짜 사용자·회원가입한 사용자의 이메일이면 그 사용자로, 그 밖의 이메일이면 관리자 홍길동으로 들어간다.
+ * SCR-001 로그인. 아이디·비밀번호를 메모리의 가짜 사용자와 비교한다 (T-010).
+ * 실패 횟수·잠금·성공 시 초기화는 MockStore.login 에서 설계서대로 처리하고,
+ * 허용 횟수는 코드 관리의 SYS_CONFIG/LOGIN_FAIL_LIMIT 값을 쓴다.
  * 로그인 후에는 "/" 로 가서 조회 권한이 있는 첫 번째 화면으로 이동한다 (screen-design.md 2장).
  */
 export default function LoginPage() {
   const router = useRouter();
   const { login } = useMockStore();
-  const [email, setEmail] = useState("");
+  const [loginId, setLoginId] = useState("");
   const [password, setPassword] = useState("");
-  const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
-  const [failed, setFailed] = useState(false);
+  const [errors, setErrors] = useState<{ loginId?: string; password?: string }>({});
+  const [result, setResult] = useState<LoginResult | null>(null);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const next: typeof errors = {};
-    if (isBlank(email)) next.email = "이메일을 입력하세요.";
-    else if (!isEmail(email)) next.email = "이메일 형식이 올바르지 않습니다.";
+    if (isBlank(loginId)) next.loginId = "아이디를 입력하세요.";
     if (isBlank(password)) next.password = "비밀번호를 입력하세요.";
     setErrors(next);
-    setFailed(false);
+    setResult(null);
     if (Object.keys(next).length > 0) return;
 
-    if (!login(email)) {
-      setFailed(true);
+    const r = login(loginId, password);
+    if (r !== "ok") {
+      setResult(r);
       return;
     }
     router.push("/");
@@ -47,28 +51,33 @@ export default function LoginPage() {
           <p className={styles.systemName}>기본 템플릿</p>
           <h1 className={styles.title}>로그인</h1>
           <form className={styles.form} onSubmit={handleSubmit} noValidate>
-            {/* 목업에서만 표시 (T-006). 실제 구현에서는 표시하지 않는다. */}
+            {/* 목업에서만 표시 (T-006, T-010). 실제 구현에서는 표시하지 않는다. */}
             <div className={styles.formNote} role="note">
-              목업 로그인: 가짜 사용자나 회원가입한 사용자의 이메일이면 그 사용자로, 그 밖의
-              이메일이면 홍길동(관리자 그룹)으로 들어갑니다. 비밀번호는 확인하지 않습니다.
+              목업 계정 (아이디 / 비밀번호). 회원가입한 계정은 가입할 때 입력한 비밀번호로
+              들어갑니다.
               <ul className={styles.noteList}>
-                <li>admin@example.com 홍길동 (관리자 그룹)</li>
-                <li>kim@example.com 김철수 (기본 그룹)</li>
-                <li>park@example.com 박민수 (조회 그룹)</li>
+                <li>admin / admin1234 홍길동 (관리자 그룹)</li>
+                <li>
+                  kim / user1234 김철수 (기본 그룹): 비밀번호 변경일이 13개월 전이라 변경 안내가
+                  나옵니다
+                </li>
+                <li>
+                  lee / user1234 이영희 (기본 그룹): 잠긴 상태(실패 5회)라 로그인되지 않습니다
+                </li>
+                <li>park / user1234 박민수 (조회 그룹)</li>
               </ul>
             </div>
-            {failed && (
+            {result && (
               <div className={styles.formError} role="alert">
-                이메일 또는 비밀번호가 올바르지 않습니다.
+                {result === "locked" ? ACCOUNT_LOCKED : LOGIN_FAILED}
               </div>
             )}
             <TextField
-              id="email"
-              label="이메일"
-              type="email"
-              value={email}
-              onChange={setEmail}
-              error={errors.email}
+              id="loginId"
+              label="아이디"
+              value={loginId}
+              onChange={setLoginId}
+              error={errors.loginId}
               autoComplete="username"
             />
             <TextField

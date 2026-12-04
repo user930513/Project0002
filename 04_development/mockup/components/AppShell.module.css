@@ -127,3 +127,14 @@
   min-width: 0;
   padding: 20px 24px;
 }
+
+/* 비밀번호 변경 주기 안내 (R-029): 본문 위 */
+.pwdNotice {
+  margin-bottom: 16px;
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  border: 1px solid #f0d27a;
+  border-radius: 4px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
