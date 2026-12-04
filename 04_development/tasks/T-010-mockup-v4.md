@@ -13,7 +13,7 @@
 
 ## 범위 (모두 `04_development/mockup`, 미리보기는 `04_development/preview`)
 1. **가짜 데이터:** `user_mst`에 `loginId`, `loginFailCnt`, `lockYn`, `pwdChgDt`를 넣고 `email`은 선택값으로. `cd_dtl`에 `cdVal`, 시스템 설정 코드(`SYS_CONFIG`, 데이터 모델 D-032)를 넣는다.
-   - 홍길동 `admin`, kim·lee·park은 `kim`·`lee`·`park`(이메일은 기존 값 유지).
+   - 홍길동 `admin`, kim·lee·park은 `kim01`·`lee01`·`park01`(이메일은 기존 값 유지, D-034).
    - 목업 확인용: `lee`는 잠긴 상태(실패 5회), `kim`은 비밀번호 변경일이 13개월 전(변경 안내 확인용). 이 두 상태는 목업 확인용임을 README에 적는다.
 2. **로그인(SCR-001):** 아이디 입력. 목업 로그인 규칙은 이렇게 바꾼다:
    - 가짜·가입 사용자의 아이디면 그 사용자로, 비밀번호가 그 사용자의 목업 비밀번호와 같을 때만 성공(실패 횟수·잠금을 확인할 수 있게). 홍길동 admin1234, kim·lee·park user1234, 가입 사용자는 가입 비밀번호.
