@@ -7,6 +7,7 @@ import MockBanner from "./MockBanner";
 import styles from "./AppShell.module.css";
 import { useMockStore } from "@/lib/MockStore";
 import { NON_MENU_PATHS, useMenuTree, useScreenPermission } from "@/lib/permission";
+import { getPwdChgCycle, isPwdChangeDue } from "@/lib/sysConfig";
 
 const UNSAVED_MOVE_CONFIRM = "저장하지 않은 변경 사항이 있습니다. 이동할까요?";
 
@@ -33,7 +34,7 @@ export function useUnsavedChangesGuard(hasChanges: boolean) {
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { currentUser, logout, groups } = useMockStore();
+  const { currentUser, logout, groups, cdMst, cdDtl } = useMockStore();
   const { tree, firstPath } = useMenuTree();
   const permission = useScreenPermission();
   const isMenuPath = !NON_MENU_PATHS.includes(pathname);
@@ -85,6 +86,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const grpNm = groups.find((g) => g.grpCd === currentUser.grpCd)?.grpNm;
+  // 비밀번호 변경 주기 안내 (R-029): 주기는 코드 관리의 SYS_CONFIG/PWD_CHG_CYCLE 값
+  const pwdChgCycle = getPwdChgCycle(cdMst, cdDtl);
+  const pwdChangeDue = isPwdChangeDue(currentUser, pwdChgCycle);
   const currentMenuCd = tree.find((t) => t.items.some((d) => d.menuUrl === pathname))?.mst.menuCd;
   const isOpen = (menuCd: string) => toggled[menuCd] ?? menuCd === currentMenuCd;
 
@@ -154,6 +158,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </ul>
         </nav>
         <main className={styles.content}>
+          {pwdChangeDue && (
+            <div className={styles.pwdNotice} role="note">
+              비밀번호를 변경한 지 {pwdChgCycle}개월이 지났습니다. 비밀번호를 변경해 주세요.{" "}
+              <Link href="/account/password" onClickCapture={guardLink("/account/password")}>
+                [비밀번호 변경]
+              </Link>
+            </div>
+          )}
           <UnsavedChangesContext.Provider value={setHasChanges}>
             {blocked ? null : children}
           </UnsavedChangesContext.Provider>
